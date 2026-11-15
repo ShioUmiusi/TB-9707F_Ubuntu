@@ -1,0 +1,109 @@
+#!/bin/sh
+# tb9707f-sensors -- prepare the SSC file tree and start the FastRPC daemon.
+#
+# The Snapdragon Sensor Core runs on the SLPI. It has no storage of its own:
+# every file it opens is answered by hexagonrpcd out of a local tree. This
+# script builds that tree, then hands the daemon the DSP node.
+#
+# What the tree has to contain, and why:
+#
+#   sensors/config/    the 49 kona_*.json / sns_*.json files shipped from
+#                      vendor.img at build time. The DSP reads its whole sensor
+#                      topology from them.
+#   sensors/sns_reg.conf
+#                      tells the DSP which soc0 attributes to read and where to
+#                      write the registry. Same file Android used.
+#   sensors/registry/  the per-device calibration registry. Seeded from persist,
+#                      then owned by the DSP -- see below.
+#   socinfo/           hw_platform, soc_id, ... The DSP filters the JSON on
+#                      these; soc_id 356 is SM8250.
+#   acdb/  dsp/sdsp/   audio calibration and DSP libraries; empty is fine for
+#                      sensors, filled if the image has them.
+#
+# WHY THE REGISTRY IS COPIED AND NOT SYMLINKED
+#
+# persist holds the factory Bluetooth MAC, Wi-Fi MAC and speaker calibration as
+# well as this registry. The DSP writes to the registry on every boot. Pointing
+# it straight at persist would put a partition we cannot rebuild behind a write
+# path we do not control, so the registry is copied out once and the DSP works
+# on the copy. If the copy is lost, the seed comes back from persist; if the
+# DSP writes nonsense, persist is untouched.
+#
+# /var/lib/hexagonrpcd survives reboots, so calibration written by the DSP
+# carries over. Delete the directory to start fresh from persist.
+set -eu
+
+PREFIX=/usr/share/qcom/sm8250/Lenovo/tb9707f
+STATE=/var/lib/hexagonrpcd
+PERSIST_PART=/dev/disk/by-partlabel/persist
+PERSIST_MNT=/run/tb9707f-sensors
+
+log() { echo "tb9707f-sensors: $*"; }
+die() { log "$*"; exit 1; }
+
+mkdir -p "$STATE"
+
+# --- registry: seed once from persist --------------------------------------
+
+if [ ! -d "$STATE/registry" ] || [ -z "$(ls -A "$STATE/registry" 2>/dev/null)" ]; then
+	mkdir -p "$PERSIST_MNT"
+	# Same by-partlabel timing problem tb9707f-ids documents: the udev symlink
+	# may not exist yet, and /dev/sda2 is persist on every TB-9707F.
+	if [ ! -b "$PERSIST_PART" ] && [ -b /dev/sda2 ]; then
+		PERSIST_PART=/dev/sda2
+	fi
+	# persist may already be mounted somewhere else -- by hand, or by another
+	# unit. Mounting a filesystem twice is refused, so fall back to reading the
+	# existing mount point instead of failing.
+	already=$(awk -v d="$PERSIST_PART" '$1 == d { print $2; exit }' /proc/mounts 2>/dev/null)
+	if [ -z "$already" ] && [ -b /dev/sda2 ]; then
+		already=$(awk '$1 == "/dev/sda2" { print $2; exit }' /proc/mounts 2>/dev/null)
+	fi
+	if [ -z "$already" ]; then
+		if [ -b "$PERSIST_PART" ] && mount -o ro "$PERSIST_PART" "$PERSIST_MNT" 2>/dev/null; then
+			already=$PERSIST_MNT
+			mounted_here=1
+		fi
+	fi
+	if [ -n "$already" ]; then
+		src=$already/sensors/registry/registry
+		if [ -d "$src" ]; then
+			rm -rf "$STATE/registry"
+			mkdir -p "$STATE/registry"
+			cp -a "$src/." "$STATE/registry/"
+			log "seeded $(ls "$STATE/registry" | wc -l) registry entries from $already"
+		else
+			log "warning: $src missing, registry starts empty"
+		fi
+		# sns_reg_version sits one level up from the registry directory and the
+		# DSP reads it through registry/../; keep a copy beside ours.
+		if [ -s "$already/sensors/registry/sns_reg_version" ]; then
+			cp -a "$already/sensors/registry/sns_reg_version" "$STATE/sns_reg_version"
+		fi
+		# set -e: `[ ... ] && { ... }` returns non-zero when the test is false, which
+		# would kill the script. Spell it out.
+		if [ "${mounted_here:-0}" = 1 ]; then
+			umount "$PERSIST_MNT" || log "warning: umount $PERSIST_MNT failed"
+		fi
+	else
+		log "warning: cannot read persist, registry starts empty"
+	fi
+	rmdir "$PERSIST_MNT" 2>/dev/null || true
+fi
+
+# --- the tree hexagonrpcd serves -------------------------------------------
+#
+# hexagonrpcd is given -R $PREFIX and builds the DSP's view from fixed names
+# under it (hexagonrpcd/rpcd_builder.c: construct_root_dir). The registry has to
+# appear at $PREFIX/sensors/registry/registry and sns_reg_version at
+# $PREFIX/sensors/registry/../sns_reg_version.
+
+[ -d "$PREFIX/sensors/config" ] || die "$PREFIX/sensors/config missing -- was the image built with build-hexagonrpc.sh?"
+[ -f "$PREFIX/sensors/sns_reg.conf" ] || die "$PREFIX/sensors/sns_reg.conf missing"
+
+rm -rf "$PREFIX/sensors/registry"
+mkdir -p "$PREFIX/sensors/registry"
+ln -sfn "$STATE/registry" "$PREFIX/sensors/registry/registry"
+[ -f "$STATE/sns_reg_version" ] && ln -sfn "$STATE/sns_reg_version" "$PREFIX/sensors/sns_reg_version"
+
+log "$(ls "$PREFIX/sensors/config" | wc -l) sensor configs, $(ls "$STATE/registry" | wc -l) registry entries"

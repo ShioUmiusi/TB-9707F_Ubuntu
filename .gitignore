@@ -1,0 +1,6 @@
+# Build products. build-hexagonrpc.sh regenerates everything here from
+# platform/sources/ and the vendor.img the builder supplies.
+build/
+
+# Copied out of that vendor.img at build time; not ours to redistribute.
+platform/sources/*/vendor-export/

@@ -1,0 +1,28 @@
+[Unit]
+Description=Give the TB-9707F its Bluetooth address and Wi-Fi MAC
+Documentation=file:/usr/libexec/tb9707f/tb9707f-ids
+# Both identities are factory values that live only in the persist partition.
+# One service reads them once; a second service that mounts persist again is
+# what this design exists to avoid. When the audio and haptics work starts,
+# extend /usr/libexec/tb9707f/tb9707f-ids -- do not add another unit.
+#
+# Ordering: the Wi-Fi .link is written here but only takes effect on the next
+# boot (wlp1s0 already exists by the time userspace starts, so udev has passed
+# the point where it reads .link files). That means this unit does NOT need to
+# run before systemd-udev-trigger, which is what lets it also sit after hci0 --
+# the Bluetooth half needs the controller to exist. See the development notes.
+Before=bluetooth.service
+After=sys-subsystem-bluetooth-devices-hci0.device
+Wants=sys-subsystem-bluetooth-devices-hci0.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# btmgmt with /dev/null stdin never returns; the script pipes `echo |` into it.
+TimeoutStartSec=70
+ExecStart=/usr/libexec/tb9707f/tb9707f-ids
+
+[Install]
+# Only ahead of bluetoothd. WantedBy=multi-user.target would make the whole boot
+# wait for this.
+WantedBy=bluetooth.target

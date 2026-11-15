@@ -1,0 +1,35 @@
+#!/bin/sh
+# Mark the running Qualcomm A/B slot as boot successful.
+#
+# Why this exists: ABL charges one boot attempt against the active slot each
+# time the device starts, and marks the slot unbootable when the count reaches
+# zero. Android's bootctrl HAL pays that back by setting the "boot successful"
+# bit in the GPT; this rootfs never did, so every reboot during development
+# burned one of the seven attempts and the tablet eventually stopped in fastboot.
+#
+# The bit lives in the vendor-reserved half of the partition entry's attribute
+# field -- not in the misc partition. That is why writing misc never worked and
+# why comparing partition *contents* across a reboot showed no change: the
+# attribute field is in the GPT, not in any partition.
+#
+# qbootctl is the linux-msm implementation of the same HAL. It rewrites the
+# primary and the backup GPT header and both entry arrays with correct CRCs, and
+# it refuses to run if it cannot open the UFS BSG device. Do not reimplement it.
+#
+# Idempotent: a slot already marked successful makes qbootctl print a notice and
+# exit 0.
+set -eu
+
+QBOOTCTL=/usr/bin/qbootctl
+
+# qbootctl finds the current slot from the `slot_suffix` kernel cmdline argument,
+# which an Android boot image supplies and a bare Linux boot does not. Without it
+# get_current_or_active_slot() falls back to the active slot reported by the GPT,
+# which is the slot ABL just booted -- the right one. The fallback prints a
+# warning, so the warning is expected here and is not an error.
+if ! "$QBOOTCTL" -m; then
+	echo "tb9707f-boot-successful: qbootctl -m failed" >&2
+	exit 1
+fi
+
+exit 0

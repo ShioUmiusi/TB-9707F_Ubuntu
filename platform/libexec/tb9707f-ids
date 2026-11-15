@@ -1,0 +1,209 @@
+#!/bin/sh
+# tb9707f-ids -- give this install its network identities.
+#
+# One service, one read of the persist partition, every identity that lives
+# there. Adding a second service that mounts persist again is the thing this
+# file exists to prevent: see docs/STATE.md "身份与校准值都来自 persist".
+#
+# What it does:
+#   1. Bluetooth public address -> handed to the controller now
+#   2. Wi-Fi MAC                -> written as a udev .link, applied next boot
+#
+# Values it deliberately does NOT touch yet (documented, not forgotten):
+#   persist/audio/spk_{1,2}_{f0,cal_r,ambient}  -- speaker calibration
+#   persist/aw8697_f0, aw8697x_f0, aw_cali_lra.txt -- haptics calibration
+# When the audio and haptics work starts, extend THIS script rather than
+# writing a second one that mounts persist on its own.
+#
+# Why any of this is needed:
+#   The QCA6391's NVM file (qca/htnv20.bin, tag 2) carries the placeholder
+#   address 00:00:00 on every unit. btqca.c sees the controller report exactly
+#   that and sets HCI_QUIRK_USE_BDADDR_PROPERTY, expecting the devicetree to
+#   supply local-bd-address. Our DTS has none, so the controller stays
+#   HCI_UNCONFIGURED: hciconfig up returns EOPNOTSUPP and the mgmt layer lists
+#   no controller at all. The Wi-Fi firmware likewise invents 00:03:7F:xx:xx:xx
+#   on every boot.
+#
+#   The devicetree is deliberately left alone for both: the factory addresses
+#   differ per unit and the DTS is the same file shipped to every machine.
+#
+# Precedence for each address:
+#   1. /etc/tb9707f/{bt-address,wlan-address}  -- pinned by the user
+#   2. the persist partition                   -- the factory values
+#   3. derived from /etc/machine-id            -- stable per install, not factory
+#
+# 2026-11-13. Same problem, same shape as tb323fu-gen-ids + tb323fu-btaddr.
+
+set -eu
+
+PERSIST=/dev/disk/by-partlabel/persist
+MNT=/run/tb9707f-ids
+CONF=/etc/tb9707f
+BT_PINNED=$CONF/bt-address
+WLAN_PINNED=$CONF/wlan-address
+WLINK=/etc/systemd/network/10-tb9707f-wlan-mac.link
+
+log() { echo "tb9707f-ids: $*"; }
+die() { log "$*"; exit 1; }
+
+# --- read persist once ------------------------------------------------------
+#
+# Nothing else in this image mounts persist: it holds the factory MAC
+# addresses, speaker and haptics calibration, and Android's own leftovers.
+# Mounting it read-only for the duration of this script and unmounting right
+# after is the whole budget. It stays absent from /etc/fstab on purpose.
+
+bt_addr=""
+wlan_addr=""
+bt_src=""
+wlan_src=""
+
+[ -s "$BT_PINNED" ]   && { bt_addr=$(tr -d ' \n' < "$BT_PINNED"   | tr 'a-f' 'A-F');   bt_src="pinned $BT_PINNED"; }
+[ -s "$WLAN_PINNED" ] && { wlan_addr=$(tr -d ' \n' < "$WLAN_PINNED" | tr 'a-f' 'A-F'); wlan_src="pinned $WLAN_PINNED"; }
+
+# /dev/disk/by-partlabel/persist is a udev symlink. This unit starts after
+# hci0 appears, which is not necessarily after the UFS partitions have been
+# scanned, so the symlink is sometimes still missing at this point. Waiting for
+# it here is cheaper than ordering the unit after the device node, and the
+# by-partlabel link is not the only way to reach the partition: the UFS part
+# number is fixed on this board, so /dev/sda2 is an equivalent fallback.
+resolve_persist() {
+	[ -b "$PERSIST" ] && return 0
+	i=0
+	while [ $i -lt 30 ]; do
+		[ -b "$PERSIST" ] && return 0
+		usleep 100000 2>/dev/null || sleep 0.1
+		i=$((i + 1))
+	done
+	# Fall back to the raw partition. sda2 is persist on every TB-9707F.
+	if [ -b /dev/sda2 ]; then
+		PERSIST=/dev/sda2
+		log "note: by-partlabel/persist missing, using /dev/sda2"
+		return 0
+	fi
+	return 1
+}
+
+if [ -z "$bt_addr" ] || [ -z "$wlan_addr" ]; then
+	if ! resolve_persist; then
+		log "warning: no persist partition found ($PERSIST, /dev/sda2) -- falling back to machine-id derivation"
+	fi
+fi
+
+if [ -b "$PERSIST" ] && { [ -z "$bt_addr" ] || [ -z "$wlan_addr" ]; }; then
+	mkdir -p "$MNT"
+	if mount -o ro "$PERSIST" "$MNT" 2>/dev/null; then
+		if [ -z "$bt_addr" ] && [ -s "$MNT/bt_macaddress" ]; then
+			bt_addr=$(tr -d ' \n' < "$MNT/bt_macaddress" | tr 'a-f' 'A-F')
+			bt_src="factory $PERSIST/bt_macaddress"
+		fi
+		if [ -z "$wlan_addr" ] && [ -s "$MNT/qca6390/wlan_mac.bin" ]; then
+			# Intf0MacAddress=78D6DC  (12 hex digits, no separators)
+			raw=$(sed -n 's/^Intf0MacAddress=//p' "$MNT/qca6390/wlan_mac.bin" | tr -d ' \r\n')
+			if [ ${#raw} -eq 12 ]; then
+				wlan_addr=$(echo "$raw" | sed 's/../&:/g; s/:$//' | tr 'a-f' 'A-F')
+				wlan_src="factory $PERSIST/qca6390/wlan_mac.bin"
+			fi
+		fi
+		umount "$MNT" || log "warning: umount $MNT failed"
+		# Report where the values actually came from, including the fallback path.
+		[ -n "$bt_src" ]   && bt_src=$(echo "$bt_src"   | sed "s|/dev/disk/by-partlabel/persist|$PERSIST|")
+		[ -n "$wlan_src" ] && wlan_src=$(echo "$wlan_src" | sed "s|/dev/disk/by-partlabel/persist|$PERSIST|")
+		rmdir "$MNT" 2>/dev/null || true
+	else
+		log "warning: cannot mount $PERSIST read-only, falling back"
+	fi
+fi
+
+# --- fall back to a per-install derivation ---------------------------------
+#
+# First 6 bytes of sha256("<label>:<machine-id>") with the locally-administered
+# bit set and the multicast bit cleared: stable across reboots, different per
+# install, NOT the factory address.
+
+derive() { # $1 = label
+	[ -s /etc/machine-id ] || systemd-machine-id-setup >/dev/null
+	h=$(printf '%s:%s' "$1" "$(cat /etc/machine-id)" | sha256sum | cut -c1-12)
+	b0=$(( (0x$(echo "$h" | cut -c1-2) | 0x02) & 0xfe ))
+	printf '%02x%s' "$b0" "$(echo "$h" | cut -c3-12)" \
+		| sed 's/../&:/g; s/:$//' | tr 'a-f' 'A-F'
+}
+
+[ -z "$bt_addr" ]   && { bt_addr=$(derive tb9707f-bt);     bt_src="derived from /etc/machine-id"; }
+[ -z "$wlan_addr" ] && { wlan_addr=$(derive tb9707f-wlan); wlan_src="derived from /etc/machine-id"; }
+
+# --- validate ---------------------------------------------------------------
+
+valid() {
+	case "$1" in
+		[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:\
+[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]) ;;
+		*) return 1 ;;
+	esac
+	[ "$1" = "00:00:00:00:00:00" ] && return 1
+	return 0
+}
+
+valid "$bt_addr"   || die "invalid Bluetooth address from $bt_src"
+valid "$wlan_addr" || die "invalid Wi-Fi address from $wlan_src"
+log "bluetooth address from $bt_src"
+log "wi-fi address from $wlan_src"
+
+# --- 1. Wi-Fi MAC -----------------------------------------------------------
+#
+# A udev .link sets the address when the interface is created, so this takes
+# effect on the next boot, not now. Writing it at this point in boot is still
+# early enough: udev has already renamed wlp1s0 for this boot, so changing it
+# live would mean bouncing the interface we are not necessarily connected on
+# yet -- not worth the risk. The .link persists; the next boot is correct.
+
+if [ ! -e "$WLINK" ]; then
+	mkdir -p "$(dirname "$WLINK")"
+	cat > "$WLINK" <<EOF
+# TB-9707F Wi-Fi: the QCA6391 firmware invents 00:03:7F:xx:xx:xx on every
+# boot. This pins the factory address from persist/qca6390/wlan_mac.bin,
+# written once by tb9707f-ids. Delete this file to get the firmware default
+# back; it is not regenerated.
+#
+# The match and the name policies are repeated from 99-default.link (a
+# matching .link replaces it) so the interface keeps its name.
+
+[Match]
+Path=platform-1c00000.pcie-pci-0000:01:00.0
+
+[Link]
+MACAddressPolicy=none
+MACAddress=$wlan_addr
+NamePolicy=keep kernel database onboard slot path
+AlternativeNamesPolicy=database onboard slot path
+EOF
+	log "wrote $WLINK (effective next boot)"
+else
+	log "$WLINK already exists, left alone"
+fi
+
+# --- 2. Bluetooth address ---------------------------------------------------
+#
+# btmgmt with an inherited /dev/null stdin issues its command and never
+# returns; `echo |` gives it a stdin that ends immediately (returns in ~2 ms).
+# Not `sleep N |`: a pipeline lives as long as its last member.
+#
+# Retry because hci0 may not be registered yet when this runs. Stop as soon as
+# the controller already carries the address.
+
+i=1
+while [ "$i" -le 6 ]; do
+	if echo | timeout 5 btmgmt --index 0 info 2>/dev/null | grep -qi "addr $bt_addr"; then
+		log "controller already has the address"
+		exit 0
+	fi
+	if echo | timeout 5 btmgmt --index 0 public-addr "$bt_addr" 2>/dev/null \
+		| grep -q complete; then
+		log "bluetooth address applied (attempt $i)"
+		exit 0
+	fi
+	i=$((i + 1))
+	[ "$i" -le 6 ] && sleep 2
+done
+
+die "could not set the Bluetooth address after 6 attempts"

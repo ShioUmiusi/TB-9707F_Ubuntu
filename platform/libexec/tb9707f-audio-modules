@@ -1,0 +1,72 @@
+#!/bin/sh
+# Load the audio stack, in order, after the display is up.
+#
+# Why this exists at all: none of these modules autoload at boot. The APR bus
+# sits on a glink child node that no modalias matches, and everything above it
+# (q6afe/q6asm/q6adm -> rx/tx/va macros -> soundwire -> machine driver) hangs
+# off that bus, so the whole audio tree stays unloaded until someone runs
+# modprobe by hand. Verified 2026-11-14 on the device: after boot `lsmod |
+# grep -c apr` was 0 even though CONFIG_QCOM_APR=m and apr.ko is installed.
+#
+# Order matters and is not alphabetical:
+#   1. pinctrl-sm8250-lpass-lpi  -- provides the swr pin states the rx/tx
+#      macros need; without it they defer with "unable to get fsgen clock"
+#   2. apr, pdr_interface        -- the bus the q6 services attach to
+#   3. q6core, q6afe(+clocks/dai), q6asm(+dai), q6adm(+routing)
+#   4. the three lpass macros    -- va_macro last: rx/tx wait on its fsgen
+#   5. soundwire-qcom            -- needs the macros' clocks
+#   6. wcd938x-sdw, wcd938x
+#   7. snd-soc-sm8250            -- last; it builds the card from the DAI links
+#
+# Running it twice is harmless: modprobe is idempotent.
+set -eu
+
+# The macros refuse to probe until their supplier exists, and the kernel only
+# retries on the next deferred-probe pass. Loading the tree in dependency order
+# avoids relying on that retry.
+MODULES="
+pinctrl-sm8250-lpass-lpi
+pdr_interface
+apr
+q6core
+q6afe
+q6afe-clocks
+q6afe-dai
+q6asm
+q6adm
+q6routing
+q6asm-dai
+snd-soc-lpass-macro-common
+snd-soc-lpass-va-macro
+snd-soc-lpass-rx-macro
+snd-soc-lpass-tx-macro
+soundwire-qcom
+snd-soc-wcd-common
+snd-soc-wcd-classh
+snd-soc-wcd-mbhc
+snd-soc-wcd938x-sdw
+snd-soc-wcd938x
+snd-soc-qcom-common
+snd-soc-qcom-sdw
+snd-soc-qcom-offload-utils
+snd-soc-sm8250
+"
+
+rc=0
+for m in $MODULES; do
+	if modprobe "$m" 2>/dev/null; then
+		printf 'ok       %s\n' "$m"
+	else
+		# A missing module here means the kernel was built without it, and
+		# that is worth seeing -- but it should not abort the rest, because
+		# one gap usually explains every later failure.
+		printf 'FAILED   %s\n' "$m"
+		rc=1
+	fi
+done
+
+# Written to the journal so a later boot can be diffed against this list.
+if [ "$rc" -ne 0 ]; then
+	echo "audio-modules: at least one module failed to load" >&2
+fi
+exit "$rc"

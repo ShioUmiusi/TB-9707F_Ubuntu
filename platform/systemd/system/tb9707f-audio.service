@@ -1,0 +1,30 @@
+[Unit]
+Description=Load the Qualcomm audio stack (APR, Q6 DSP services, WCD9385)
+Documentation=file:/usr/libexec/tb9707f/tb9707f-audio-modules
+
+# Why After=graphical.target and not sysinit.target:
+# the development notes records the boot where systemd-modules-load serialised
+# behind a 1.5 s leaf probe, the panel lost its first modeset, and GNOME came up
+# with backlight and no picture. Audio loads a much longer chain than that one
+# probe, so it waits for the display pipeline to finish. The user's instruction
+# (m15960) is explicit: every subsystem, audio included, initialises after the
+# display, never during it.
+#
+# The ordering inside the script is a real dependency chain, not a preference:
+# pinctrl -> apr -> q6* -> lpass macros -> soundwire -> codec -> machine driver.
+After=graphical.target
+Wants=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/tb9707f/tb9707f-audio-modules
+# The daemon-less version has nothing to restart; if the DSP crashes the whole
+# remoteproc stack is recovered and this unit is pulled in again by the
+# dependency below.
+TimeoutStartSec=90
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target

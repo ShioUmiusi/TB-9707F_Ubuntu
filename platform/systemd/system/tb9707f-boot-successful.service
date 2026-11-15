@@ -1,0 +1,38 @@
+[Unit]
+Description=Mark the current Qualcomm A/B slot as boot successful
+Documentation=file:/usr/libexec/tb9707f/tb9707f-boot-successful
+Documentation=https://github.com/linux-msm/qbootctl
+# Qualcomm's ABL keeps "active", "boot successful" and "unbootable" plus the
+# retry count in the vendor half of each GPT partition entry's attribute field.
+# It decrements the retry count on every boot and marks the slot unbootable when
+# it reaches zero, after which the tablet stops in fastboot.
+#
+# Nothing in this rootfs ever set the success bit, so every reboot spent one of
+# the seven attempts. That is the "it booted to the bootloader again" symptom.
+# This unit clears the bit once per boot so reboots are free.
+#
+# Ordering: the GPT write is only correct on a system that finished booting, and
+# it must not sit in the early synchronous path -- the same reason
+# tb9707f-audio.service and hexagonrpcd-sdsp.service are late (the development notes
+# §9.141: an early slow probe costs the panel its first modeset).
+#
+# After=multi-user.target is not enough on its own: the by-partlabel symlink is
+# created by udev asynchronously, and on 2026-11-14 this unit was skipped at
+# 17:51:58 while the symlink appeared at 17:52:00 -- two seconds later. A
+# ConditionPathExists on that symlink therefore rejected the unit. Name the
+# device unit instead, which systemd waits for, and drop the condition.
+After=multi-user.target dev-disk-by\x2dpartlabel-boot_a.device
+Wants=dev-disk-by\x2dpartlabel-boot_a.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A single GPT read-modify-write. If it hangs the boot should not.
+TimeoutStartSec=30
+ExecStart=/usr/libexec/tb9707f/tb9707f-boot-successful
+# Failure is not worth a reboot loop: a slot already marked successful returns 0,
+# and a device without slots is not this device.
+SuccessExitStatus=0
+
+[Install]
+WantedBy=multi-user.target

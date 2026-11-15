@@ -1,0 +1,51 @@
+[Unit]
+Description=Prepare the SSC sensor tree and start the FastRPC daemon
+Documentation=file:/usr/libexec/tb9707f/tb9707f-sensors
+# The sensors live on the SLPI. hexagonrpcd answers that DSP's file requests,
+# so it has to be running before the DSP starts asking -- but it must not delay
+# the display.
+#
+# IMPORTANT: this unit is deliberately NOT pulled into sysinit.target or
+# basic.target. the development notes in the kernel repo records what happens
+# when a leaf probe lands inside the early synchronous boot: systemd-modules-load
+# serialised behind aw8697's 1.5 s probe, the panel's first modeset lost the race,
+# and GNOME came up with a working backlight and no picture. The same hazard
+# applies to anything that talks to a DSP.
+#
+# So: start after graphical.target, i.e. after the display pipeline is up.
+# Restart=always because the SLPI can crash and be recovered by remoteproc;
+# hexagonrpcd has to re-attach to the new instance.
+After=graphical.target
+Wants=graphical.target
+ConditionPathExists=/dev/fastrpc-sdsp
+ConditionPathExists=/usr/share/qcom/sm8250/Lenovo/tb9707f/sensors/config
+
+[Service]
+Type=simple
+ExecStartPre=/usr/libexec/tb9707f/tb9707f-sensors
+ExecStart=/usr/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /usr/share/qcom/sm8250/Lenovo/tb9707f
+Restart=always
+RestartSec=3
+# The daemon only needs the FastRPC node and its own file tree. Tighten it the
+# way the upstream unit does, minus PrivateNetwork: the DSP's QRTR traffic
+# does not go through the network namespace, but hexagonrpcd opens AF_QIPCRTR,
+# which RestrictAddressFamilies=none would block.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/hexagonrpcd /usr/share/qcom/sm8250/Lenovo/tb9707f/sensors
+DevicePolicy=closed
+DeviceAllow=/dev/fastrpc-sdsp rw
+DeviceAllow=/dev/fastrpc-adsp rw
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=graphical.target
