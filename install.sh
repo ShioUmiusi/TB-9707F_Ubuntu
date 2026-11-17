@@ -94,6 +94,49 @@ else
 	echo "install.sh:       run VENDOR_IMG=/path/to/vendor.img scripts/build-hexagonrpc.sh" >&2
 fi
 
+# ALSA use case configuration for the on-board microphones.
+#
+# ucm2 looks up conf.d/<CardDriver>/<CardLongName>.conf first and falls back to
+# conf.d/<CardDriver>/<CardDriver>.conf. This ships only the driver-name form
+# on purpose: the long name is the DTS model string, so keying on it would make
+# a device rename silently disable the whole configuration.
+#
+# tb9707f-audio-ucm is what applies the verb; the files below are the
+# description. See platform/alsa-ucm2/Lenovo/tb9707f/HiFi.conf. It runs as
+# ExecStartPost of tb9707f-audio.service -- a separate unit forms an ordering
+# cycle here, see the comment in that unit.
+# ALSA default device.  Without this file "default" is undefined and every
+# application that asks for it fails with "Host is down" -- VLC reports it as
+# an ALSA error, so it looks like a driver fault.  It points at PipeWire on
+# purpose; hw: tests must name the device explicitly.  See the file itself.
+put 644 platform/asound.conf "$SYSCONFDIR/asound.conf"
+
+# Log size caps.  The journal is persistent on an 8.4 GB rootfs, and a
+# driver log storm once filled the disk (kern.log reached 952 MB).
+put 644 platform/journald/99-tb9707f-size.conf \
+	"$PREFIX/lib/systemd/journald.conf.d/99-tb9707f-size.conf"
+# Ubuntu's stock rsyslog rotation has no size cap; a driver log storm
+# filled the disk once (kern.log reached 952 MB).  This is the distro
+# file with "maxsize 50M" added, and it must not be duplicated by a
+# second file listing the same paths (logrotate then refuses to run).
+put 644 platform/logrotate/rsyslog "$SYSCONFDIR/logrotate.d/rsyslog"
+
+# WirePlumber rule: ask for 24-bit samples on the Analogue sink.  PipeWire
+# defaults to S32LE, and the DSP refuses a 32 valid-bit stream (AFE port
+# start fails, PCM hangs).  See the rule file itself.
+for f in "$here"/platform/wireplumber/main.lua.d/*.lua; do
+	[ -e "$f" ] || continue
+	put 644 "platform/wireplumber/main.lua.d/$(basename "$f")" \
+		"$SYSCONFDIR/wireplumber/main.lua.d/$(basename "$f")"
+done
+
+UCM2=$DESTDIR$PREFIX/share/alsa/ucm2
+install -d -m 755 "$UCM2/Lenovo/tb9707f" "$UCM2/conf.d/sm8250"
+put 644 platform/alsa-ucm2/Lenovo/tb9707f/HiFi.conf \
+	"$PREFIX/share/alsa/ucm2/Lenovo/tb9707f/HiFi.conf"
+put 644 platform/alsa-ucm2/conf.d/sm8250/sm8250.conf \
+	"$PREFIX/share/alsa/ucm2/conf.d/sm8250/sm8250.conf"
+
 # qbootctl. Comes from build/qbootctl, which scripts/build-qbootctl.sh
 # produces. It marks the running A/B slot boot-successful so ABL stops charging
 # one of seven boot attempts per reboot and dropping the tablet into fastboot.
@@ -116,6 +159,12 @@ put 755 platform/libexec/tb9707f-sensors "$libexec/tb9707f-sensors"
 # State directory for the sensor registry. The DSP writes its calibration
 # here; tb9707f-sensors seeds it from persist on first boot.
 install -d -m 755 "$DESTDIR/var/lib/hexagonrpcd"
+# The Debian hexagonrpcd package ships a unit that exits 4/NOPERMISSION on
+# this board; hexagonrpcd-sdsp.service is the one that works.  Mask it so
+# boot stays clean.
+install -d -m 755 "$DESTDIR/etc/systemd/system"
+ln -sf /dev/null "$DESTDIR/etc/systemd/system/hexagonrpcd.service"
+
 
 cat <<EOF
 Installed the TB-9707F platform files under ${DESTDIR:-/}.
@@ -125,6 +174,10 @@ Enable the services (in the target system):
   systemctl enable tb9707f-boot-successful.service
   systemctl enable hexagonrpcd-sdsp.service
   systemctl enable tb9707f-audio.service
+  # Mutes the speakers while something is plugged into the jack; both
+  # outputs share one front end, so the DSP feeds them at the same time.
+  systemctl enable tb9707f-jack.service
+  systemctl enable --now tb9707f-logrotate.timer
 
 hexagonrpcd-sdsp is ordered after graphical.target on purpose: a DSP round trip inside the early synchronous boot costs the panel its first modeset.
 See the development notes.

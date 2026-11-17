@@ -4,3 +4,7 @@ build/
 
 # Copied out of that vendor.img at build time; not ours to redistribute.
 platform/sources/*/vendor-export/
+
+# Local backups made while editing on the device or the build host.
+*.bak-*
+*.bak.*

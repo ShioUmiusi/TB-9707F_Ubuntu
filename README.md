@@ -123,7 +123,92 @@ sh install.sh                          # into /
 DESTDIR=/mnt/root sh install.sh        # into a mounted rootfs
 ```
 
-装完在目标系统里 `systemctl enable tb9707f-ids.service`。
+装完在目标系统里启用这几个服务（install.sh 自己不动 systemd）：
+
+```
+systemctl enable tb9707f-ids.service
+systemctl enable tb9707f-boot-successful.service
+systemctl enable hexagonrpcd-sdsp.service
+systemctl enable tb9707f-audio.service
+systemctl enable tb9707f-jack.service
+```
+
+## 音频
+
+两条独立的输出，共用同一个前端 `MultiMedia1`：
+
+```
+q6asm -> ADSP ASM -> +-- RX_CODEC_DMA_RX_0 -> SoundWire -> WCD9385 -> 3.5 mm
+                     +-- PRIMARY_MI2S_RX   -> 2 x CS35L45 -> 扬声器
+```
+
+**同一时刻只能挂一个后端。** 耳机和扬声器都在 `MultiMedia1` 上，两条路由同时开时，
+只要其中一边不消费（典型情况：耳机没插，codec 不收 SoundWire 帧），整个 ASM 会话就卡死，
+`hw_ptr` 停在前两个 buffer，之后所有播放都失败。所以两条 FE 路由由
+`tb9707f-jack.service` 独占开关，**UCM 文件故意不碰它们**：
+
+- 插入耳机 → 耳机路由 on、扬声器路由与两个 AMP off
+- 拔下 → 反向
+
+插孔状态没有 sysfs 节点（`/sys/class/switch`、`h2w` 都不存在），只能读 evdev 的 `EV_SW`：
+
+- 进程睡在 `select()` 上，插拔事件毫秒级响应；`EVIOCGSW` 读状态，每 30 s 自检一次
+- 实测 60 秒 CPU 增量 0 ms
+
+UCM 有三条容易踩的语义，写错就会出现「插着耳机却从扬声器出声」：
+
+1. `set _verb` 会重置整个设备集合（已启用设备的 DisableSequence 全部执行）
+2. 同一 verb 里的播放设备互斥——启用一个会跑上一个的 DisableSequence，**顺序决定结果**
+3. `set _disdev X` 对本次会话没 `_enadev` 过的设备是空操作
+
+因此：无耳机 `verb → Mic → Speaker`；有耳机 `verb → Mic → Speaker → disdev Speaker → Headphone`。
+
+### 需要哪些东西
+
+运行时包（install.sh 不装包，由镜像配方负责）：
+
+```
+alsa-ucm-conf  1.2.10 或更新    # 没有它 /usr/share/alsa/ucm2 整个目录不存在
+pipewire       1.0.5
+wireplumber    0.4.17
+libspa-0.2-bluetooth            # 蓝牙 A2DP
+```
+
+内核侧（细节在内核仓 `the development notes` §9.178–§9.211）：
+
+- `CONFIG_SND_SOC_CS35L45=m`、`CONFIG_SND_SOC_CS35L45_I2C=m`（自动选中 `WM_ADSP`）
+- `&q6asmdai` 必须手写 `dai@0..2` 子节点，上游 `sm8250.dtsi` 和 `sm8250-mtp.dts` 都没写
+- `audio-codec` 必须是根节点的直接子节点；放进 `/chosen` 就不会被 platform 总线枚举
+- MI2S 扬声器：`&q6afedai/dai@16` 的 `qcom,sd-lines = <1>`（SD1/gpio140），
+  写 `<0>` 会被解释成 SD0，数据发到没有器件的线上
+- SoundWire 端口字长跟随流（16/24 位），由 `qcom_swrm_stream_alloc_ports()` 从 hw_params 取
+- 手工 `make` 必须带 `LOCALVERSION=`，否则内核变 `7.3.0+`，所有模块 vermagic 不匹配
+
+### 启动顺序
+
+`tb9707f-audio.service` 是 **`After=graphical.target`**。音频模块的 probe 会在 DSP 上做同步往返，
+放在早期启动段里会让面板丢第一次 modeset（内核仓 §9.141）。
+
+`ExecStartPre` 跑 `tb9707f-audio-modules`（按依赖顺序 modprobe，含两个 CS35L45），
+`ExecStartPost` 跑 `tb9707f-audio-ucm`（`alsaucm` 一次会话内设 verb 与设备）。
+`tb9707f-jack.service` 在两者之后。
+
+单独建一个 unit 装 UCM 会形成 ordering cycle 并被 systemd 丢弃，所以是 `ExecStartPost`
+而不是独立服务。
+
+### 已知限制
+
+- **32-bit PCM 与 DSD 不可行**：ADSP 的 `ASM_STREAM_CMD_OPEN_WRITE_V3` 只接受
+  `bits_per_sample` 16 与 24，填 32 返回 `EBADPARAM`。这不是 codec 或 SoundWire 的限制。
+- **扬声器与耳机共用一个前端**（`MultiMedia1`），由 `tb9707f-jack.service` 按插孔状态二选一；
+  不是硬件静音，切换时会有一次 mixer 变更。两条路由同时开会让整个 PCM 卡死。
+- **PipeWire 的 sink 固定为 `S24LE`**（`platform/wireplumber/main.lua.d/51-tb9707f-s24.lua`）。
+  PipeWire 默认用 `S32LE`，ADSP 的 AFE 端口不接受 32 valid-bit 流，端口起不来、PCM 挂住。
+  24-bit 在耳机与扬声器两条路上都验证过。
+- **`vdd-batt` 用 `vph_pwr` 占位**：原厂 DT 只声明了 `VA-supply`（S4A），VDD_BATT 的实际电源未确认。
+- **boost 调音参数（`cirrus,bst-bpe-*`）主线驱动不支持**，只有 Cirrus 官方 `v6.12-cs35l45` 分支认。
+- 扬声器保护固件（`cs35l45-dsp1-spk-prot.wmfw`）已加载，但音频走的是 DSP 旁路，
+  保护算法是否真正生效未验证。
 
 ## 传感器（SSC）
 
