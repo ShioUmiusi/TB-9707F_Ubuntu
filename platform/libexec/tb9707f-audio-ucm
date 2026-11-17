@@ -1,0 +1,53 @@
+#!/bin/sh
+# Put the sound card into its default use case.
+#
+# Why this exists: a UCM configuration is only a description. Something has to
+# ask for a verb and a device, and on a normal desktop that something is
+# PipeWire. This image has PipeWire masked (it holds /dev/snd/pcmC0D0p open,
+# which blocks the raw hw: tests the audio work depends on), so nothing would
+# ever apply the verb and the microphones would stay unrouted after a reboot.
+#
+# This script is that trigger, and nothing more: it contains no mixer settings
+# of its own. Every control it touches is named in
+#   /usr/share/alsa/ucm2/Lenovo/tb9707f/HiFi.conf
+# so there is one place to change the routing, not two.
+#
+# When PipeWire is enabled later it will read the same UCM file and this unit
+# becomes redundant, not conflicting -- applying the same verb twice is a
+# no-op.
+set -eu
+
+# The card index is not guaranteed to be 0 for ever (a USB DAC takes the next
+# slot, but a hotplug race can flip them). Resolve it by name.
+card_index() {
+	sed -n 's/^ *\([0-9]\+\) \[TB9707F *\].*/\1/p' /proc/asound/cards | head -n 1
+}
+
+# The card appears a moment after snd-soc-sm8250 is modprobed, and this runs
+# immediately after that, so /proc/asound/cards can still be empty on the
+# first read.  Wait for it, but bound the wait: a missing card after 10 s is a
+# real failure and should be reported, not retried for ever.
+idx=""
+i=0
+while [ "$i" -lt 40 ]; do
+	idx=$(card_index || true)
+	[ -n "$idx" ] && break
+	i=$((i + 1))
+	sleep 0.25
+done
+if [ -z "${idx:-}" ]; then
+	echo "tb9707f-audio-ucm: no TB9707F card in /proc/asound/cards after 10s" >&2
+	exit 1
+fi
+
+# alsaucm keeps no state between processes: the verb has to be set and each
+# device enabled inside one session, which is what batch mode on stdin gives.
+#
+# Both devices are enabled, not just the microphone. Enabling a device only
+# runs its EnableSequence -- no PCM is opened -- so this costs nothing until
+# something actually plays or records. Without the Headphone device the RX
+# macro muxes stay at ZERO, DAPM cannot connect the AIF to the output stage,
+# and the first aplay dies with pcm_write: Input/output error. history.md
+# §9.178.
+printf 'set _verb HiFi\nset _enadev Mic\nset _enadev Headphone\n' |
+	alsaucm -c "hw:${idx}" -b - >/dev/null

@@ -12,13 +12,27 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-audio-modules
 #
 # The ordering inside the script is a real dependency chain, not a preference:
 # pinctrl -> apr -> q6* -> lpass macros -> soundwire -> codec -> machine driver.
-After=graphical.target
+After=graphical.target alsa-restore.service
 Wants=graphical.target
+# alsa-restore is After=sysinit and may land either side of the card
+# appearing, so it is named explicitly: when it runs late it restores a
+# saved state over whatever this unit just applied. Ordering it first
+# makes UCM the last writer, which is the direction we want.
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/tb9707f/tb9707f-audio-modules
+# Apply the default ALSA use case once the card exists.
+#
+# This is ExecStartPost and not a separate unit on purpose. A unit with
+# WantedBy=graphical.target plus After=this-service forms an ordering
+# cycle with graphical.target (this service is After=graphical.target),
+# and systemd resolves cycles by DELETING the new job -- the verb is then
+# never applied and nothing in the log says so. Same trap as
+# history.md §9.149 (ConditionPathExists evaluated before udev made
+# the symlink).
+ExecStartPost=/usr/libexec/tb9707f/tb9707f-audio-ucm
 # The daemon-less version has nothing to restart; if the DSP crashes the whole
 # remoteproc stack is recovered and this unit is pulled in again by the
 # dependency below.

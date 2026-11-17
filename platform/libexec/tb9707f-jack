@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Route audio to the speakers only while the headphone jack is empty.
+
+Both outputs hang off the same front end (MultiMedia1), so the DSP feeds the
+WCD9385 and the two CS35L45 amplifiers at once.  There is no hardware mute to
+break the tie, so this follows the jack switch and turns the speaker branch off
+while something is plugged in.
+
+The speaker branch is driven directly rather than through a second UCM device.
+A UCM playback device per output looks tidier, but ALSA's card profile builder
+gives one node per PCM, and two playback devices sharing hw:CardId,0 end up
+producing no sink at all -- PipeWire showed only a dummy output.  So HiFi.conf
+describes the codec (headphone + microphone) and this service owns the MI2S
+amplifier branch by control name.
+
+The jack has no sysfs node (no /sys/class/switch, no h2w), so evdev is the only
+source.  The read is event driven: the process sleeps in select() and wakes on
+the jack's EV_SW events.  A timeout and a periodic read-back exist because the
+codec emits a spurious "unplugged" while it suspends, and because WirePlumber
+re-applies the verb when it rebuilds the sink; both used to leave the speakers
+on with the headphones still plugged in, with nothing to put it back.
+"""
+
+import fcntl
+import glob
+import os
+import select
+import struct
+import subprocess
+import sys
+import time
+
+EV_SW = 0x05
+SW_HEADPHONE_INSERT = 0x02
+EVIOCGBIT = lambda ev, ln: 0x80000000 | (ln << 16) | (0x45 << 8) | (0x20 + ev)
+EVIOCGSW = lambda ln: 0x80000000 | (ln << 16) | (0x45 << 8) | 0x1B
+
+INPUT_EVENT = struct.Struct("<qqHHi")  # timeval, type, code, value
+
+CARD = "TB9707F"
+
+# The MI2S branch: the mixer that routes MultiMedia1 to PRIMARY_MI2S RX, and
+# the two amplifier switches.  Mixer off alone is enough to silence the
+# speakers; the switches are turned off too so the amplifiers stop drawing
+# current and cannot pick up the idle I2S line.
+# Both branches must be switched, not just the speaker one.  Leaving the
+# headphone route (RX_CODEC_DMA_RX_0) connected while nothing is plugged in
+# gives the DSP a backend that never consumes: the AFE ring stops draining and
+# the whole MultiMedia1 session stalls, so the speakers go silent too, with
+# hw_ptr frozen two periods in (the signature from history.md 9.170).
+HP_MIXER = "RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia1"
+SPK_MIXER = "PRI_MI2S_RX Audio Mixer MultiMedia1"
+SPK_AMPS = ["SPK1 AMP Enable Switch", "SPK2 AMP Enable Switch"]
+
+
+def card_index():
+    try:
+        with open("/proc/asound/cards", "r", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split("[", 1)
+                if len(parts) != 2 or CARD not in parts[1]:
+                    continue
+                return parts[0].strip()
+    except OSError:
+        pass
+    return None
+
+
+def amixer(idx, *args):
+    try:
+        return subprocess.run(["amixer", "-c", idx] + list(args),
+                              capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return ""
+
+
+def set_speakers(on):
+    """on = route to the speakers (nothing plugged in)."""
+    idx = card_index()
+    if idx is None:
+        return
+    # Exactly one front-end route may be connected.  With both the headphone
+    # and the speaker branch attached, the codec takes no SoundWire frames
+    # while the jack is empty, the shared ASM session stalls two periods in and
+    # every stream on this PCM then fails.  This service owns both routes; the
+    # UCM file deliberately leaves them alone.
+    amixer(idx, "cset", "name=" + HP_MIXER, "off" if on else "on")
+    amixer(idx, "cset", "name=" + SPK_MIXER, "on" if on else "off")
+    if on:
+        # Route the I2S samples past the on-chip DSP straight into the DAC, at
+        # the vendor path levels.  Without this the amplifier is enabled but
+        # fed from a mux parked at "Zero", which is another silent backend that
+        # stalls the shared ASM session.
+        for n in ("SPK1", "SPK2"):
+            amixer(idx, "cset", "name=%s DACPCM Source" % n, "ASP_RX1")
+            amixer(idx, "cset", "name=%s Digital PCM Volume" % n, "409")
+            amixer(idx, "cset", "name=%s Analog PCM Volume" % n, "3")
+    for name in SPK_AMPS:
+        amixer(idx, "cset", "name=" + name, "on" if on else "off")
+
+
+def speaker_route_on(idx):
+    out = amixer(idx, "cget", "name=" + SPK_MIXER)
+    if "values=on" in out:
+        return True
+    if "values=off" in out:
+        return False
+    return None
+
+
+def find_jack():
+    for path in sorted(glob.glob("/dev/input/event*")):
+        try:
+            fd = os.open(path, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            buf = bytearray(8)
+            fcntl.ioctl(fd, EVIOCGBIT(EV_SW, len(buf)), buf, True)
+            if not (buf[SW_HEADPHONE_INSERT // 8] >> (SW_HEADPHONE_INSERT % 8)) & 1:
+                os.close(fd)
+                continue
+            state = bytearray(8)
+            fcntl.ioctl(fd, EVIOCGSW(len(state)), state, True)
+            present = bool((state[SW_HEADPHONE_INSERT // 8] >>
+                            (SW_HEADPHONE_INSERT % 8)) & 1)
+            return fd, path, present
+        except OSError:
+            os.close(fd)
+            continue
+    return None, None, False
+
+
+def jack_present(fd):
+    state = bytearray(8)
+    try:
+        fcntl.ioctl(fd, EVIOCGSW(len(state)), state, True)
+    except OSError:
+        return None
+    return bool((state[SW_HEADPHONE_INSERT // 8] >>
+                 (SW_HEADPHONE_INSERT % 8)) & 1)
+
+
+def main():
+    fd, path, present = find_jack()
+    if fd is None:
+        print("tb9707f-jack: no EV_SW device with SW_HEADPHONE_INSERT",
+              file=sys.stderr)
+        return 1
+
+    desired = not present
+    set_speakers(desired)
+    print("tb9707f-jack: watching %s, headphones %s, speakers %s" %
+          (path, "in" if present else "out", "on" if desired else "off"),
+          flush=True)
+
+    idx = card_index()
+    last_check = time.monotonic()
+    while True:
+        # Wakes immediately on a jack event; the timeout only guarantees that a
+        # missed event cannot leave the state stuck for ever.
+        select.select([fd], [], [], 2.0)
+        try:
+            os.read(fd, INPUT_EVENT.size * 64)  # drain, contents unused
+        except OSError:
+            pass
+
+        present = jack_present(fd)
+        if present is None:
+            continue
+        wanted = not present
+        if wanted != desired:
+            set_speakers(wanted)
+            desired = wanted
+            print("tb9707f-jack: headphones %s -> speakers %s" %
+                  ("in" if present else "out", "on" if wanted else "off"),
+                  flush=True)
+
+        # Something else can move the route (WirePlumber re-applies the UCM
+        # verb).  Reading it back needs a helper process, so this runs every
+        # 30 s, not every wakeup.
+        if time.monotonic() - last_check > 30.0:
+            last_check = time.monotonic()
+            idx = card_index() or idx
+            actual = speaker_route_on(idx) if idx else None
+            if actual is not None and actual != desired:
+                set_speakers(desired)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -24,6 +24,12 @@ set -eu
 # The macros refuse to probe until their supplier exists, and the kernel only
 # retries on the next deferred-probe pass. Loading the tree in dependency order
 # avoids relying on that retry.
+# The CS35L45 speaker amplifiers come before snd-soc-sm8250.  They are i2c
+# devices under i2c@990000 with a "cirrus,cs35l45" compatible, but udev never
+# loads them, so the card's probe used to fail with "CS35L45 Playback: codec
+# dai not found" and drop the DAI link.  This script still runs after
+# graphical.target, so their probe (i2c traffic + a 37 KB firmware download)
+# cannot delay the panel's first modeset.  history.md §9.141, §9.211.
 MODULES="
 pinctrl-sm8250-lpass-lpi
 pdr_interface
@@ -49,6 +55,10 @@ snd-soc-wcd938x
 snd-soc-qcom-common
 snd-soc-qcom-sdw
 snd-soc-qcom-offload-utils
+cs_dsp
+snd-soc-wm-adsp
+snd-soc-cs35l45
+snd-soc-cs35l45-i2c
 snd-soc-sm8250
 "
 
