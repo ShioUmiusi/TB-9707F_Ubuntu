@@ -91,8 +91,10 @@ def set_speakers(on):
         # the vendor path levels.  Without this the amplifier is enabled but
         # fed from a mux parked at "Zero", which is another silent backend that
         # stalls the shared ASM session.
-        for n in ("SPK1", "SPK2"):
-            amixer(idx, "cset", "name=%s DACPCM Source" % n, "ASP_RX1")
+        # 左声道去 ASP_RX1、右声道去 ASP_RX2。两颗以前都指向 ASP_RX1，
+        # 于是右声道被混掉：右侧实测比左侧低 23.9 dB。the development record。
+        for n, src in (("SPK1", "ASP_RX1"), ("SPK2", "ASP_RX2")):
+            amixer(idx, "cset", "name=%s DACPCM Source" % n, src)
             amixer(idx, "cset", "name=%s Digital PCM Volume" % n, "409")
             amixer(idx, "cset", "name=%s Analog PCM Volume" % n, "3")
     for name in SPK_AMPS:
