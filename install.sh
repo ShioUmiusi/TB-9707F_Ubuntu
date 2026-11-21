@@ -177,6 +177,7 @@ Enable the services (in the target system):
   # Mutes the speakers while something is plugged into the jack; both
   # outputs share one front end, so the DSP feeds them at the same time.
   systemctl enable tb9707f-jack.service
+  systemctl enable tb9707f-usb3-retrain.service
   systemctl enable --now tb9707f-logrotate.timer
 
 hexagonrpcd-sdsp is ordered after graphical.target on purpose: a DSP round trip inside the early synchronous boot costs the panel its first modeset.

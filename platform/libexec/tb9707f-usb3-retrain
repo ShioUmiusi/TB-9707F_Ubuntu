@@ -1,0 +1,52 @@
+#!/bin/sh
+# tb9707f-usb3-retrain -- force the USB gadget to re-attach once at boot.
+#
+# Why this exists (the development record in the kernel repo):
+#
+#   Reboot with the USB-C cable plugged in, and the reboot crosses ABL. The PHY
+#   keeps its electrical state across that reset, while the far end (PC root
+#   port or hub) still believes the SuperSpeed link is up. We re-initialise the
+#   PHY but nobody retrains, so the two sides disagree and the host shows an
+#   unrecognised device / "port reset failed" until the cable is re-plugged.
+#
+#   A soft_connect cycle drops the device for a moment, which is exactly what
+#   the host needs to tear the port down and enumerate from scratch.
+#
+# The unit runs late (After=graphical.target) like every other leaf service in
+# this rootfs: the development notes 9.141 records what early synchronous probes do to
+# the panel's first modeset.
+#
+# Still unverified on hardware: the device was powered off when this landed.
+set -eu
+
+UDC=/sys/class/udc/a600000.usb
+TYPEC=/sys/class/typec
+
+log() {
+	logger -t tb9707f-usb3-retrain "$*" 2>/dev/null || echo "tb9707f-usb3-retrain: $*"
+}
+
+[ -e "$UDC/soft_connect" ] || { log "no $UDC/soft_connect, nothing to do"; exit 0; }
+
+acted=0
+for p in "$TYPEC"/port*; do
+	[ -e "$p/state" ] || continue
+	state=$(cat "$p/state")
+	log "$(basename "$p") state=$state"
+	case "$state" in
+	configured|connected)
+		log "re-attaching gadget to force re-enumeration"
+		echo disconnect > "$UDC/soft_connect" || true
+		sleep 1
+		echo connect > "$UDC/soft_connect" || true
+		sleep 1
+		acted=1
+		;;
+	esac
+done
+
+if [ "$acted" = 0 ]; then
+	log "no cable attached at boot, leaving the gadget alone"
+else
+	log "current_speed=$(cat "$UDC/current_speed" 2>/dev/null || echo unknown)"
+fi

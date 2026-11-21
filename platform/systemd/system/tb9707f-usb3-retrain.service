@@ -1,0 +1,22 @@
+[Unit]
+Description=Force the USB3 gadget to re-attach when a reboot left the link stale
+Documentation=file:/usr/libexec/tb9707f/tb9707f-usb3-retrain
+# Records: kernel-repo the development record. Rebooting with the cable plugged in crosses
+# ABL; the PHY keeps its state, the host keeps believing SuperSpeed is up, and
+# the port comes up as an unrecognised device until the cable is re-plugged. A
+# soft_connect cycle gives the host the detach it is missing.
+#
+# Late start (after graphical.target) for the same reason as every other leaf
+# service here: the development notes 9.141 -- an early synchronous probe costs the
+# panel its first modeset.
+After=graphical.target
+Wants=graphical.target
+ConditionPathExists=/sys/class/udc/a600000.usb/soft_connect
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/tb9707f/tb9707f-usb3-retrain
+
+[Install]
+WantedBy=multi-user.target
