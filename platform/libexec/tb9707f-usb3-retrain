@@ -29,8 +29,10 @@ log() {
 [ -e "$UDC/soft_connect" ] || { log "no $UDC/soft_connect, nothing to do"; exit 0; }
 
 acted=0
+found_port=0
 for p in "$TYPEC"/port*; do
 	[ -e "$p/state" ] || continue
+	found_port=1
 	state=$(cat "$p/state")
 	log "$(basename "$p") state=$state"
 	case "$state" in
@@ -44,6 +46,22 @@ for p in "$TYPEC"/port*; do
 		;;
 	esac
 done
+
+# The Type-C port class device only appears once tcpm has probed; on some boots
+# that lands after this unit (it defers behind the PMIC). Fall back to the UDC
+# state, which is always there: "not attached" means the cable really is out.
+if [ "$found_port" = 0 ]; then
+	ustate=$(cat "$UDC/state" 2>/dev/null || echo unknown)
+	log "no /sys/class/typec/port*, udc state=$ustate"
+	if [ "$ustate" != "not attached" ]; then
+		log "re-attaching gadget (udc fallback)"
+		echo disconnect > "$UDC/soft_connect" || true
+		sleep 1
+		echo connect > "$UDC/soft_connect" || true
+		sleep 1
+		acted=1
+	fi
+fi
 
 if [ "$acted" = 0 ]; then
 	log "no cable attached at boot, leaving the gadget alone"
