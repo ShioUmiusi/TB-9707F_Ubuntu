@@ -53,7 +53,7 @@
 #define TICK_US (16 * 1000)    /* control loop */
 #define WATCH_US (1000 * 1000) /* manual-brightness watch */
 
-#define LUX_TAU_S 0.15
+#define LUX_TAU_S 0.5    /* seconds: also hides the sensor's discrete lux steps */
 #define DEADBAND 0.02     /* ignore sub-2% light changes (sensor noise) */
 #define HOLD_BAND 0.10    /* release the hold after a 10% light change */
 #define RISE_COUNTS 30
@@ -262,10 +262,16 @@ static void tick(struct als *a)
 	update_target(a);
 	delta = a->target - a->value;
 	if (delta) {
-		int step = delta > 0 ? RISE_COUNTS : FALL_COUNTS;
-		if (delta > step)
+		/* Proportional approach: large errors still move at the capped
+		 * rate, small ones creep a few counts per tick, so the eye sees a
+		 * continuous change instead of a few visible levels. */
+		int cap = delta > 0 ? RISE_COUNTS : FALL_COUNTS;
+		int step = abs(delta) / 8 + 1;
+		if (step > cap)
+			step = cap;
+		if (delta > 0)
 			delta = step;
-		else if (delta < -step)
+		else
 			delta = -step;
 		a->value += delta;
 		if (a->value < 0)
