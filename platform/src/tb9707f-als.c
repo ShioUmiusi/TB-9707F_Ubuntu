@@ -63,6 +63,7 @@
 #define MANUAL_EPS 8      /* counts: below this a change is not the user */
 
 #define MAX_KNOTS 32
+#define MIN_LUX 0.5       /* curve floor: sensor 0 lux = very dark, not "no data" */
 
 struct knot {
 	double lux;
@@ -122,8 +123,11 @@ static void write_brightness(int v)
 	FILE *f;
 	snprintf(p, sizeof p, "%s/brightness", BACKLIGHT_DIR);
 	f = fopen(p, "w");
-	if (!f)
+	if (!f) {
+		static int once;
+		if (!once++) logmsg("write_brightness %s: %s", p, strerror(errno));
 		return;
+	}
 	fprintf(f, "%d\n", v);
 	fclose(f);
 }
@@ -215,7 +219,8 @@ static void save_gain(double g)
 
 static void feed_lux(struct als *a, double lux)
 {
-	if (lux <= 0)
+/* 0 lux is a real reading (deep shadow); only a failed read is -1 */
+	if (lux < 0)
 		return;
 	if (a->last_lux > 0 && fabs(lux - a->last_lux) / a->last_lux < DEADBAND)
 		return;
@@ -228,7 +233,7 @@ static void update_target(struct als *a)
 	double t = now_s(), dt = t - a->last_tick, alpha;
 
 	a->last_tick = t;
-	if (a->raw_lux <= 0)
+	if (a->raw_lux < 0)
 		return;
 	dt = dt <= 0 ? TICK_US / 1e6 : dt;
 	alpha = 1.0 - exp(-dt / LUX_TAU_S);
@@ -246,7 +251,7 @@ static void update_target(struct als *a)
 		}
 		a->hold = false;
 	}
-	a->target = counts_for(a->smooth_lux, a, a->gain);
+	a->target = counts_for(a->smooth_lux < MIN_LUX ? MIN_LUX : a->smooth_lux, a, a->gain);
 }
 
 static void tick(struct als *a)
@@ -442,6 +447,7 @@ int main(int argc, char **argv)
 		return self_test();
 
 	memset(&a, 0, sizeof a);
+	a.raw_lux = -1;   /* unknown until the first successful read */
 	load_knots(&a);
 	a.max = read_int_file(BACKLIGHT_DIR "/max_brightness", 2047);
 	a.value = read_int_file(BACKLIGHT_DIR "/brightness", 0);
