@@ -72,6 +72,16 @@ else
 	echo "install.sh: build/tb9707f-als missing -- run scripts/build-als.sh" >&2
 fi
 
+# dconf: turn GNOME's own ambient handler off, or it and tb9707f-als both drive
+# the backlight. The system default only takes effect where the user has not
+# set the key themselves.
+for f in "$here"/platform/dconf/profile/* "$here"/platform/dconf/db/local.d/*; do
+	[ -f "$f" ] || continue
+	rel=${f#"$here"/platform/dconf/}
+	put 644 "platform/dconf/$rel" "/etc/dconf/$rel"
+done
+command -v dconf >/dev/null 2>&1 && dconf update || true
+
 # modprobe.d / modules-load.d
 #
 # 00-y700.conf replaced a 1625-entry bring-up blacklist that blocked hidp,
