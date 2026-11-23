@@ -334,10 +334,17 @@ static int on_poll(sd_event_source *s, uint64_t usec, void *userdata)
 
 	if (!a->claimed)
 		claim(a);
-	if (read_lux(a, &lux) == 0)
-		feed_lux(a, lux);
+	{
+		static int errs;
+		int r = read_lux(a, &lux);
+		if (r == 0)
+			feed_lux(a, lux);
+		else if (errs++ < 5)
+			logmsg("read_lux failed: %s", strerror(-r));
+	}
 	usec += POLL_US;
 	sd_event_source_set_time(s, usec);
+	sd_event_source_set_enabled(s, SD_EVENT_ONESHOT);
 	return 0;
 }
 
@@ -347,6 +354,7 @@ static int on_tick(sd_event_source *s, uint64_t usec, void *userdata)
 	tick(a);
 	usec += TICK_US;
 	sd_event_source_set_time(s, usec);
+	sd_event_source_set_enabled(s, SD_EVENT_ONESHOT);
 	return 0;
 }
 
@@ -356,6 +364,7 @@ static int on_watch(sd_event_source *s, uint64_t usec, void *userdata)
 	watch_manual(a);
 	usec += WATCH_US;
 	sd_event_source_set_time(s, usec);
+	sd_event_source_set_enabled(s, SD_EVENT_ONESHOT);
 	return 0;
 }
 
