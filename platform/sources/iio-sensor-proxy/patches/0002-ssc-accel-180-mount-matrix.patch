@@ -1,0 +1,55 @@
+ssc-accel: fall back to a 180-degree mount matrix when the firmware has none
+
+The SSC firmware on the Lenovo TB-9707F reports an all-zero mount matrix, so
+setup_mount_matrix() falls back to the identity matrix. The panel and the IMU
+are mounted 180 degrees apart about the Z axis: with the device held upright in
+the natural reading pose the proxy classified it as "bottom-up" (measured:
+X=+2.1 Y=+9.7 Z=+0.5 m/s2 -> AccelerometerOrientation "bottom-up") and GNOME
+drew the screen upside down.
+
+Substitute the 180-degree rotation whenever the resolved matrix is the identity.
+Once the firmware ships a real matrix this branch is never taken.
+
+Note: this does not affect the face-up/face-down detection, which only looks at
+atan2(z, sqrt(x²+y²)) -- resting on the camera bump stays TILT 83° = FACE_UP,
+i.e. orientation "undefined", exactly as before.
+
+--- a/src/drv-ssc-accel.c
++++ b/src/drv-ssc-accel.c
+@@ -9,6 +9,8 @@
+ #include "drivers.h"
+ #include "accel-mount-matrix.h"
+ 
++#include <math.h>
++
+ #include <fcntl.h>
+ #include <unistd.h>
+ #include <string.h>
+@@ -92,6 +94,27 @@
+ 
+ 	/* Setup accel attributes */
+ 	drv_data->mount_matrix = setup_mount_matrix (device);
++	if (drv_data->mount_matrix) {
++		static const float id[3][3] = {
++			{ 1.0f, 0.0f, 0.0f },
++			{ 0.0f, 1.0f, 0.0f },
++			{ 0.0f, 0.0f, 1.0f }
++		};
++		const float *m = (const float *) drv_data->mount_matrix;
++		gboolean is_identity = TRUE;
++		AccelVec3 *fixed = NULL;
++		int i;
++
++		for (i = 0; i < 9; i++) {
++			if (fabsf (m[i] - id[i / 3][i % 3]) > 1e-3f)
++				is_identity = FALSE;
++		}
++		if (is_identity &&
++		    parse_mount_matrix ("-1,0,0,0,-1,0,0,0,1", &fixed)) {
++			g_free (drv_data->mount_matrix);
++			drv_data->mount_matrix = fixed;
++		}
++	}
+ 	drv_data->location = setup_accel_location (device);
+ 	set_accel_scale (&drv_data->scale, 1.0);
+ 

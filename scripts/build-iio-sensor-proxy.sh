@@ -109,6 +109,7 @@ chroot "$chroot_dir" /bin/sh -ec "
 		patch -p1 --forward --batch -i \"\$p\" >/dev/null
 	done
 	grep -q 'if (!driver_type_exists (data, driver_type)) {' src/iio-sensor-proxy.c || { echo 'claim-before-driver patch did not apply' >&2; exit 1; }
+	grep -q 'parse_mount_matrix ("-1,0,0,0,-1,0,0,0,1", &fixed)' src/drv-ssc-accel.c || { echo 'ssc-accel 180 mount matrix patch did not apply' >&2; exit 1; }
 	meson setup build --prefix=/usr --libexecdir=libexec \
 		-Dssc-support=enabled --buildtype=release >/dev/null
 	ninja -C build -j $jobs >/dev/null
