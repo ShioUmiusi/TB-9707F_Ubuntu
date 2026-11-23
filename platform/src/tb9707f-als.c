@@ -131,6 +131,8 @@ static void write_brightness(int v)
 	}
 	fprintf(f, "%d\n", v);
 	fclose(f);
+	if (getenv("ALS_DEBUG"))
+		logmsg("w %d", v);
 }
 
 /* --- curve ------------------------------------------------------------- */
