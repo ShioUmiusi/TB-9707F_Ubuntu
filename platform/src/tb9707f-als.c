@@ -56,8 +56,8 @@
 #define LUX_TAU_S 0.5    /* seconds: also hides the sensor's discrete lux steps */
 #define DEADBAND 0.02     /* ignore sub-2% light changes (sensor noise) */
 #define HOLD_BAND 0.10    /* release the hold after a 10% light change */
-#define RISE_COUNTS 30
-#define FALL_COUNTS 14
+#define MAX_STEP 6        /* counts per 16 ms tick = 0.29% of the range; three
+                          * ticks (50 ms) stay under the ~1% visibility threshold */
 #define GAIN_MIN 0.4
 #define GAIN_MAX 4.0
 #define MANUAL_EPS 8      /* counts: below this a change is not the user */
@@ -264,10 +264,9 @@ static void tick(struct als *a)
 	update_target(a);
 	delta = a->target - a->value;
 	if (delta) {
-		/* Proportional approach: large errors still move at the capped
-		 * rate, small ones creep a few counts per tick, so the eye sees a
-		 * continuous change instead of a few visible levels. */
-		int cap = delta > 0 ? RISE_COUNTS : FALL_COUNTS;
+		/* Fixed ceiling, proportional inside it: 116 counts of input step become
+		 * ~20 ticks of 6 (0.33 s), never a jump the eye can resolve. */
+		int cap = MAX_STEP;
 		int step = abs(delta) / 8 + 1;
 		if (step > cap)
 			step = cap;
@@ -345,9 +344,8 @@ static int read_lux(struct als *a, double *lux)
 	return 0;
 }
 
-static int on_poll(sd_event_source *s, uint64_t usec, void *userdata)
+static void do_poll(struct als *a)
 {
-	struct als *a = userdata;
 	double lux = 0;
 
 	if (!a->claimed)
@@ -360,42 +358,16 @@ static int on_poll(sd_event_source *s, uint64_t usec, void *userdata)
 		else if (errs++ < 5)
 			logmsg("read_lux failed: %s", strerror(-r));
 	}
-	usec += POLL_US;
-	sd_event_source_set_time(s, usec);
-	sd_event_source_set_enabled(s, SD_EVENT_ONESHOT);
-	return 0;
 }
 
-static int on_tick(sd_event_source *s, uint64_t usec, void *userdata)
-{
-	struct als *a = userdata;
-	tick(a);
-	usec += TICK_US;
-	sd_event_source_set_time(s, usec);
-	sd_event_source_set_enabled(s, SD_EVENT_ONESHOT);
-	return 0;
-}
 
-static int on_watch(sd_event_source *s, uint64_t usec, void *userdata)
-{
-	struct als *a = userdata;
-	watch_manual(a);
-	usec += WATCH_US;
-	sd_event_source_set_time(s, usec);
-	sd_event_source_set_enabled(s, SD_EVENT_ONESHOT);
-	return 0;
-}
 
-static int on_signal(sd_event_source *s, const struct signalfd_siginfo *si, void *userdata)
+static volatile sig_atomic_t stop;
+
+static void on_signal(int sig)
 {
-	struct als *a = userdata;
-	(void)s;
-	(void)si;
-	if (a->claimed) {
-		sd_bus_call_method(a->bus, DEST, PATH, IFACE, "ReleaseLight", NULL, NULL, NULL);
-		a->claimed = false;
-	}
-	return 0;
+	(void)sig;
+	stop = 1;
 }
 
 /* --- self test --------------------------------------------------------- */
@@ -451,9 +423,6 @@ static int self_test(void)
 int main(int argc, char **argv)
 {
 	struct als a;
-	sd_event *event = NULL;
-	sd_event_source *src = NULL;
-	uint64_t usec;
 	int r;
 
 	if (argc > 1 && strcmp(argv[1], "--self-test") == 0)
@@ -478,18 +447,40 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 20 && claim(&a) < 0; i++)
 		sleep(1);
 
-	r = sd_event_default(&event);
-	if (r < 0) {
-		logmsg("no event loop: %s", strerror(-r));
+	if (signal(SIGTERM, on_signal) == SIG_ERR || signal(SIGINT, on_signal) == SIG_ERR) {
+		logmsg("cannot install signal handlers");
 		return 1;
 	}
-	sd_event_add_signal(event, NULL, SIGTERM | SIGINT, on_signal, &a);
-	sd_event_now(event, CLOCK_MONOTONIC, &usec);
-	sd_event_add_time(event, &src, CLOCK_MONOTONIC, usec + POLL_US, 0, on_poll, &a);
-	sd_event_add_time(event, &src, CLOCK_MONOTONIC, usec + TICK_US, 0, on_tick, &a);
-	sd_event_add_time(event, &src, CLOCK_MONOTONIC, usec + WATCH_US, 0, on_watch, &a);
 
 	logmsg("started: max=%d value=%d gain=%.3f knots=%d claimed=%d",
 	       a.max, a.value, a.gain, a.nknots, a.claimed);
-	return sd_event_loop(event) < 0 ? 1 : 0;
+
+	/* Plain paced loop, one clock_nanosleep per tick, target always recomputed
+	 * from the real clock. No event-loop timer: sd-event multiplexes every timer
+	 * onto one timerfd and we measured the ramp running at the bus cadence
+	 * (250 ms) instead of 16 ms, plus catch-up bursts after a blocking call. */
+	{
+		struct timespec next;
+		unsigned long n = 0;
+
+		while (!stop) {
+			clock_gettime(CLOCK_MONOTONIC, &next);
+			next.tv_nsec += (long)TICK_US * 1000;
+			while (next.tv_nsec >= 1000000000L) {
+				next.tv_sec++;
+				next.tv_nsec -= 1000000000L;
+			}
+			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+			if (stop)
+				break;
+			n++;
+			tick(&a);
+			if (n % (POLL_US / TICK_US) == 0)
+				do_poll(&a);
+			if (n % (WATCH_US / TICK_US) == 0)
+				watch_manual(&a);
+		}
+	}
+	sd_bus_call_method(a.bus, DEST, PATH, IFACE, "ReleaseLight", NULL, NULL, NULL);
+	return 0;
 }
