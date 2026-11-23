@@ -63,6 +63,15 @@ for h in "$here"/platform/libexec/*; do
 	put 755 "platform/libexec/$(basename "$h")" "$libexec/$(basename "$h")"
 done
 
+# tb9707f-als is C (platform/src), not a script: the interpreter must not be
+# part of the platform. Build it with scripts/build-als.sh first; the binary
+# has to match the target architecture, so it is not checked in.
+if [ -x "$here/build/tb9707f-als" ]; then
+	put 755 "$here/build/tb9707f-als" "$libexec/tb9707f-als"
+else
+	echo "install.sh: build/tb9707f-als missing -- run scripts/build-als.sh" >&2
+fi
+
 # modprobe.d / modules-load.d
 #
 # 00-y700.conf replaced a 1625-entry bring-up blacklist that blocked hidp,
