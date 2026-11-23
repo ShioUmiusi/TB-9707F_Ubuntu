@@ -255,6 +255,19 @@ persist 里同时有出厂蓝牙 MAC、Wi-Fi MAC、喇叭校准。DSP 每次启�
 
 udev 规则多加了两条 `fastrpc-adsp*` / `fastrpc-sdsp*` ⇒ `ssc-*` 驱动：上游规则只匹配真正的 IIO 设备，这台机器的传感器都在 SLPI 后面，否则守护进程起来时传感器列表是空的。启停由 `iio-sensor-proxy.service` 负责，排在 `hexagonrpcd-sdsp.service` 之后。
 
+### 自动亮度：`tb9707f-als`
+
+GNOME 自带的环境光处理（gsd 46 `iio_proxy_changed()`）对 lux **线性**映射并截断成**整数百分比**；这块屏 `max_brightness=2047`，1% 就是 20 个寄存器步，所以每次变化都是肉眼可见的跳，且室内 100–300 lux 被挤进几个百分点。
+
+`platform/libexec/tb9707f-als` 接管这条路径：对数曲线（`/etc/tb9707f/als.conf` 可调节点）、200 ms 轮询 + D-Bus 信号双路取数、寄存器级爬坡限速。**手拉亮度条参与计算**：手拉值被当成曲线锚点（`gain = 手拉值 / 曲线值`，限 0.4–4.0，存 `/var/lib/tb9707f/als-gain`），且在光照真正变化前保持用户值不被抢回去。必须先关掉 GNOME 自己那套：
+
+```
+gsettings set org.gnome.settings-daemon.plugins.power ambient-enabled false
+systemctl enable tb9707f-als.service
+```
+
+自测：`/usr/libexec/tb9707f/tb9707f-als --self-test`。
+
 ## 待办
 
 - 进 mkosi 构建流程（目前手工 install）

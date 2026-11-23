@@ -208,6 +208,10 @@ Enable the services (in the target system):
   # Ambient light for the desktop; ordered after hexagonrpcd-sdsp because it
   # reaches the sensors through it. Needs the fastrpc node, not a scan.
   systemctl enable iio-sensor-proxy.service
+  # Ambient brightness with the perceptual curve. Turn GNOME's own handler off
+  # first, or the two fight: gsettings set
+  # org.gnome.settings-daemon.plugins.power ambient-enabled false
+  systemctl enable tb9707f-als.service
   systemctl enable tb9707f-audio.service
   # Mutes the speakers while something is plugged into the jack; both
   # outputs share one front end, so the DSP feeds them at the same time.
