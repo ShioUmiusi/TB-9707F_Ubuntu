@@ -250,12 +250,15 @@ persist 里同时有出厂蓝牙 MAC、Wi-Fi MAC、喇叭校准。DSP 每次启�
 ### 当前状态
 
 `ssccli --sensor accelerometer` 等六类都有真实读数。
-**但 GNOME 还看不到**：`iio-sensor-proxy` 3.5（noble）没有 SSC 后端，3.9 才加。
+
+桌面侧由 `iio-sensor-proxy` 3.9（含 SSC 后端）供给，由 `scripts/build-iio-sensor-proxy.sh` 编出，带一条我们自己的补丁（`platform/sources/iio-sensor-proxy/patches/`）：客户端先于驱动就绪就 claim 会留下残留条目，之后传感器永不启动、延迟的 D-Bus 回复永不返回。实测 `ClaimLight` 返回 `LightLevel = 151.596`（同一时刻 `ssccli` 149 Lux），释放自己的 claim 后仍是 151.596 ⇒ `gsd-power` 持着光感。
+
+udev 规则多加了两条 `fastrpc-adsp*` / `fastrpc-sdsp*` ⇒ `ssc-*` 驱动：上游规则只匹配真正的 IIO 设备，这台机器的传感器都在 SLPI 后面，否则守护进程起来时传感器列表是空的。启停由 `iio-sensor-proxy.service` 负责，排在 `hexagonrpcd-sdsp.service` 之后。
 
 ## 待办
 
 - 进 mkosi 构建流程（目前手工 install）
 - netplan 的 `macaddress` 改动要进镜像配置
 - 音频/震动的校准值采集（扩展 `tb9707f-ids`）
-- `iio-sensor-proxy` 3.9（含 SSC 后端）要自己编；noble 只有 3.5
+- `iio-sensor-proxy` 3.9 已有构建脚本与补丁；待上机回归一次（重启后走 install.sh 产物，而非 `/usr/local`）。
 - 固件返回的 mount matrix 全 0，屏幕方向类功能需要真矩阵

@@ -39,6 +39,20 @@ for u in "$here"/platform/systemd/system/*.service; do
 		"$PREFIX/lib/systemd/system/$(basename "$u")"
 done
 
+# udev and D-Bus policy
+#
+# 60-iio-sensor-proxy.rules is upstream's rule with the fastrpc misc nodes
+# added: without those two lines the ssc-* drivers are never considered and
+# the daemon starts with an empty sensor list.
+for f in "$here"/platform/udev/*.rules; do
+	[ -e "$f" ] || continue
+	put 644 "platform/udev/$(basename "$f")" "$PREFIX/lib/udev/rules.d/$(basename "$f")"
+done
+for f in "$here"/platform/dbus-1/system.d/*.conf; do
+	[ -e "$f" ] || continue
+	put 644 "platform/dbus-1/system.d/$(basename "$f")" \
+		"$PREFIX/share/dbus-1/system.d/$(basename "$f")"
+done
 # helpers
 #
 # Every file in platform/libexec/ is installed, so adding a helper needs no
@@ -92,6 +106,24 @@ if [ -f "$HEX_BUILD/usr/bin/hexagonrpcd" ]; then
 else
 	echo "install.sh: note: $HEX_BUILD not built, skipping hexagonrpcd" >&2
 	echo "install.sh:       run VENDOR_IMG=/path/to/vendor.img scripts/build-hexagonrpc.sh" >&2
+fi
+
+# iio-sensor-proxy 3.9 with the SSC backend. Comes from build/iio-sensor-proxy,
+# which scripts/build-iio-sensor-proxy.sh produces.
+#
+# The daemon needs the claim-before-driver patch: without it a client that
+# claims a sensor before the driver is open leaves a stale entry, the next
+# claim takes the "already active" branch and the sensor never starts
+# (kernel repo, the development record). noble's 3.5 has no SSC backend at all.
+IIO_BUILD=${IIO_BUILD:-$here/build/iio-sensor-proxy}
+if [ -f "$IIO_BUILD/usr/libexec/iio-sensor-proxy" ]; then
+	put 755 "$IIO_BUILD/usr/libexec/iio-sensor-proxy" "$PREFIX/libexec/iio-sensor-proxy"
+	[ -f "$IIO_BUILD/usr/bin/iio-sensor-proxy" ] && \
+		put 755 "$IIO_BUILD/usr/bin/iio-sensor-proxy" "$PREFIX/bin/iio-sensor-proxy"
+else
+	echo "install.sh: warning: $IIO_BUILD not built, iio-sensor-proxy missing" >&2
+	echo "install.sh:          sensors stay invisible to GNOME/gsd-power" >&2
+	echo "install.sh:          run scripts/build-iio-sensor-proxy.sh" >&2
 fi
 
 # ALSA use case configuration for the on-board microphones.
@@ -172,7 +204,10 @@ Installed the TB-9707F platform files under ${DESTDIR:-/}.
 Enable the services (in the target system):
   systemctl enable tb9707f-ids.service
   systemctl enable tb9707f-boot-successful.service
-  systemctl enable hexagonrpcd-sdsp.service
+  systemctl enable tb9707f-fastrpc.service hexagonrpcd-sdsp.service
+  # Ambient light for the desktop; ordered after hexagonrpcd-sdsp because it
+  # reaches the sensors through it. Needs the fastrpc node, not a scan.
+  systemctl enable iio-sensor-proxy.service
   systemctl enable tb9707f-audio.service
   # Mutes the speakers while something is plugged into the jack; both
   # outputs share one front end, so the DSP feeds them at the same time.

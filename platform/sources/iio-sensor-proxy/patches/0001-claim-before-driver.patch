@@ -1,0 +1,20 @@
+--- a/src/iio-sensor-proxy.c	2026-03-03 03:19:51.000000000 +0800
++++ b/src/iio-sensor-proxy.c	2026-11-23 10:56:41.312990334 +0800
+@@ -513,6 +513,17 @@
+ 			return;
+ 		}
+ 
++		/* A client may claim a sensor before the driver is available: the
++		 * claim is queued, but the client entry must not be registered yet.
++		 * Otherwise the entry stays behind, and the next claim sees a
++		 * non-empty client table, takes the "sensor already active" branch
++		 * and never calls driver_set_polling() -- the sensor never starts,
++		 * so the deferred D-Bus reply is never sent. */
++		if (!driver_type_exists (data, driver_type)) {
++			g_dbus_method_invocation_return_value (invocation, NULL);
++			return;
++		}
++
+ 		watch_id = g_bus_watch_name_on_connection (data->connection,
+ 							   sender,
+ 							   G_BUS_NAME_WATCHER_FLAGS_NONE,

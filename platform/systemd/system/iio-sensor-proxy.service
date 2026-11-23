@@ -1,0 +1,34 @@
+[Unit]
+Description=IIO Sensor Proxy (SSC backend)
+Documentation=https://github.com/hadess/iio-sensor-proxy
+# The SSC drivers in this daemon reach the sensors through libssc ->
+# hexagonrpcd -> the SLPI. hexagonrpcd-sdsp.service is already ordered after
+# graphical.target for the same reason this is: nothing may touch a DSP before
+# the display has had its first modeset (kernel repo, the development notes).
+After=hexagonrpcd-sdsp.service
+Wants=hexagonrpcd-sdsp.service
+ConditionPathExists=/usr/share/qcom/sm8250/Lenovo/tb9707f/sensors/config
+
+[Service]
+Type=dbus
+BusName=net.hadess.SensorProxy
+ExecStart=/usr/libexec/iio-sensor-proxy
+Restart=on-failure
+RestartSec=2
+#Uncomment this to enable debug
+#Environment="G_MESSAGES_DEBUG=all"
+
+# Lockdown, matching upstream plus the address family this board needs:
+# hexagonrpcd and libssc open AF_QIPCRTR (QRTR), which a narrower
+# RestrictAddressFamilies would block.
+ProtectSystem=strict
+ProtectControlGroups=true
+ProtectHome=true
+ProtectKernelModules=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX AF_LOCAL AF_NETLINK AF_QIPCRTR
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,25 @@
+[Unit]
+Description=Load the FastRPC module (needed by the SSC sensor stack)
+Documentation=file:/usr/libexec/tb9707f/tb9707f-sensors
+# The sensor stack needs /dev/fastrpc-sdsp, which only exists once the fastrpc
+# module is loaded. It must not be loaded earlier than the display: an early
+# synchronous DSP/module step cost the panel its first modeset once
+# (kernel repo, the development notes). modules-load.d is therefore the wrong
+# place; this unit is ordered after graphical.target like the rest of the
+# sensor chain.
+#
+# It is a separate unit because hexagonrpcd-sdsp.service runs with
+# ProtectKernelModules=yes -- a modprobe in its own ExecStartPre is denied, and
+# the failure is invisible (`-/sbin/modprobe` swallows it) while the daemon
+# loops on a node that never appears.
+After=graphical.target
+Wants=graphical.target
+ConditionPathExists=!/dev/fastrpc-sdsp
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe fastrpc
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target
