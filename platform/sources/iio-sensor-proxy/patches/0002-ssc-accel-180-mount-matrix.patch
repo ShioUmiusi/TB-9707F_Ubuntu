@@ -1,18 +1,19 @@
-ssc-accel: invert Y when the firmware ships no mount matrix
+ssc-accel: 180-degree mount matrix when the firmware ships none
 
 The SSC firmware on the Lenovo TB-9707F reports an all-zero mount matrix, so
 setup_mount_matrix() falls back to the identity matrix. The panel and the IMU
-do not share a handedness: the IMU Y axis runs opposite to the panel: with the device held upright in
+are mounted 180 degrees apart about Z: with the device held upright in
 the natural reading pose the proxy classified it as "bottom-up" (measured:
 X=+2.1 Y=+9.7 Z=+0.5 m/s2 -> landscape_rotation = atan2(y, sqrt(x^2+z^2)) = +77
 degrees -> ORIENTATION_BOTTOM_UP) and GNOME drew the screen upside down.
 
-Substitute that reflection (det = -1) whenever the resolved matrix is the identity.
-Once the firmware ships a real matrix this branch is never taken.
+Substitute the 180-degree rotation whenever the resolved matrix is the identity.
 
-Measured after the first attempt: negating X as well swapped the two landscape
-orientations (turning clockwise gave the counter-clockwise side), so only Y is
-inverted.
+Note the format: parse_mount_matrix() splits rows on ";" (strsplit_num_tokens(mtx,
+";", 3)), so a comma-only string such as "-1,0,0;0,-1,0;0,0,1" FAILS to parse and
+the matrix silently stays identity -- journal shows "Failed to parse ... as a
+mount matrix". Rows are separated by ";" and elements within a row by ",".
+Once the firmware ships a real matrix this branch is never taken.
 
 Note: this does not affect the face-up/face-down detection, which only looks at
 atan2(z, sqrt(x²+y²)) -- resting on the camera bump stays TILT 83° = FACE_UP,
@@ -49,7 +50,7 @@ i.e. orientation "undefined", exactly as before.
 +				is_identity = FALSE;
 +		}
 +		if (is_identity &&
-+		    parse_mount_matrix ("1,0,0,0,-1,0,0,0,1", &fixed)) {
++		    parse_mount_matrix ("-1,0,0;0,-1,0;0,0,1", &fixed)) {
 +			g_free (drv_data->mount_matrix);
 +			drv_data->mount_matrix = fixed;
 +		}
