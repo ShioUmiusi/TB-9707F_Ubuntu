@@ -76,6 +76,7 @@ struct als {
 	int max;          /* max_brightness */
 	int value;        /* current register value */
 	int target;
+	int last_written;  /* what we last put in sysfs: distinguishes our writes from the user's */
 	double gain;
 	bool hold;
 	double hold_lux;
@@ -272,6 +273,7 @@ static void tick(struct als *a)
 		if (a->value > a->max)
 			a->value = a->max;
 		write_brightness(a->value);
+		a->last_written = a->value;
 	}
 }
 
@@ -283,7 +285,10 @@ static void watch_manual(struct als *a)
 	/* zero is idle-dim or screen-off, not the user */
 	if (now <= 0 || now == a->value)
 		return;
-	if (abs(now - a->target) <= MANUAL_EPS)
+	/* Our own writes must not look like a user change. Compare against the
+	 * last value *we* wrote, not against target: during a ramp those two
+	 * differ by more than MANUAL_EPS and the anchor would fire mid-ramp. */
+	if (abs(now - a->last_written) <= 1)
 		return;
 	if (!a->have_smooth || a->smooth_lux <= 0)
 		return;
@@ -452,6 +457,7 @@ int main(int argc, char **argv)
 	a.max = read_int_file(BACKLIGHT_DIR "/max_brightness", 2047);
 	a.value = read_int_file(BACKLIGHT_DIR "/brightness", 0);
 	a.target = a.value;
+	a.last_written = a.value;
 	a.gain = load_gain();
 	a.last_tick = now_s();
 
