@@ -53,6 +53,17 @@ for f in "$here"/platform/dbus-1/system.d/*.conf; do
 	put 644 "platform/dbus-1/system.d/$(basename "$f")" \
 		"$PREFIX/share/dbus-1/system.d/$(basename "$f")"
 done
+# GNOME Shell extension: mutter 50 changes the backlight when SetBacklight() is
+# called but never tells the shell, so the Quick Settings slider stays stale.
+# This extension listens to DisplayConfig.Backlight and re-syncs the slider.
+for d in "$here"/platform/gnome-extensions/*/; do
+	[ -d "$d" ] || continue
+	name=$(basename "$d")
+	for f in "$d"*; do
+		put 644 "platform/gnome-extensions/$name/$(basename "$f")" \
+			"$PREFIX/share/gnome-shell/extensions/$name/$(basename "$f")"
+	done
+done
 # helpers
 #
 # Every file in platform/libexec/ is installed, so adding a helper needs no

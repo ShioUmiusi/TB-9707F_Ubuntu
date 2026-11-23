@@ -1,0 +1,7 @@
+{
+  "uuid": "tb9707f-brightness-sync@local",
+  "name": "Brightness slider sync",
+  "description": "Mirror org.gnome.Mutter.DisplayConfig.Backlight changes into the GNOME brightness slider. Works around mutter 50 not notifying the shell for SetBacklight().",
+  "shell-version": ["50"],
+  "version": 1
+}
