@@ -1,0 +1,32 @@
+[Unit]
+Description=Ambient light to backlight with a perceptual curve
+Documentation=file:/usr/libexec/tb9707f/tb9707f-als
+# Replaces GNOME's ambient handler, which is linear in lux and quantises to
+# whole percent (see the daemon's header). Requires that handler to be off:
+#   gsettings set org.gnome.settings-daemon.plugins.power ambient-enabled false
+#
+# Needs the light sensor, which arrives through iio-sensor-proxy -> libssc ->
+# hexagonrpcd -> SLPI, so it starts after that whole chain.
+After=iio-sensor-proxy.service
+Wants=iio-sensor-proxy.service
+ConditionPathExists=/sys/class/backlight/ktz8866-backlight/brightness
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/tb9707f/tb9707f-als
+Restart=on-failure
+RestartSec=3
+# It only reads the sensor D-Bus property and writes one sysfs file.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/sys/class/backlight/ktz8866-backlight /var/lib/tb9707f
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=graphical.target
