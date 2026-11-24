@@ -98,8 +98,7 @@ command -v dconf >/dev/null 2>&1 && dconf update || true
 # 00-y700.conf replaced a 1625-entry bring-up blacklist that blocked hidp,
 # fuse, overlay, veth and friends. modules-load.d/y700.conf holds providers
 # only -- leaf devices are left to udev, because a leaf probe inside
-# systemd-modules-load serialises the boot and breaks the display
-# (the development notes in the kernel repo).
+# systemd-modules-load serialises the boot and breaks the display.
 for f in "$here"/platform/modprobe.d/*.conf; do
 	[ -e "$f" ] || continue
 	put 644 "platform/modprobe.d/$(basename "$f")" \
