@@ -1,7 +1,7 @@
 #!/bin/sh
 # tb9707f-usb3-retrain -- force the USB gadget to re-attach once at boot.
 #
-# Why this exists (the development record in the kernel repo):
+# Why this exists:
 #
 #   Reboot with the USB-C cable plugged in, and the reboot crosses ABL. The PHY
 #   keeps its electrical state across that reset, while the far end (PC root
@@ -13,8 +13,8 @@
 #   the host needs to tear the port down and enumerate from scratch.
 #
 # The unit runs late (After=graphical.target) like every other leaf service in
-# this rootfs: the development notes 9.141 records what early synchronous probes do to
-# the panel's first modeset.
+# this rootfs: early synchronous probes are known to cost the panel its first
+# modeset.
 #
 # Still unverified on hardware: the device was powered off when this landed.
 set -eu

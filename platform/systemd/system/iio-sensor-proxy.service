@@ -4,7 +4,7 @@ Documentation=https://github.com/hadess/iio-sensor-proxy
 # The SSC drivers in this daemon reach the sensors through libssc ->
 # hexagonrpcd -> the SLPI. hexagonrpcd-sdsp.service is already ordered after
 # graphical.target for the same reason this is: nothing may touch a DSP before
-# the display has had its first modeset (kernel repo, the development notes).
+# the display has had its first modeset (kernel repo, the display bring-up notes).
 After=hexagonrpcd-sdsp.service
 Wants=hexagonrpcd-sdsp.service
 ConditionPathExists=/usr/share/qcom/sm8250/Lenovo/tb9707f/sensors/config

@@ -4,7 +4,7 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-sensors
 # The sensor stack needs /dev/fastrpc-sdsp, which only exists once the fastrpc
 # module is loaded. It must not be loaded earlier than the display: an early
 # synchronous DSP/module step cost the panel its first modeset once
-# (kernel repo, the development notes). modules-load.d is therefore the wrong
+# (kernel repo, the display bring-up notes). modules-load.d is therefore the wrong
 # place; this unit is ordered after graphical.target like the rest of the
 # sensor chain.
 #

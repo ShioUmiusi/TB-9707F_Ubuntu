@@ -11,8 +11,7 @@
 #       opened the driver leaves a stale hash entry; the next claim then takes
 #       the "sensor already active" branch and never starts polling, so the
 #       sensor never comes up and the deferred D-Bus reply never returns.
-#       Observed on this board as LightLevel stuck at 0. the development record in
-#       the kernel repo has the device log.
+#       Observed on this board as LightLevel stuck at 0.
 #
 #   platform/udev, platform/dbus-1, platform/systemd
 #       The upstream udev rule only matches plain IIO devices; ours adds the

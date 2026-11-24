@@ -37,8 +37,7 @@
 #     adb pull /dev/block/by-name/super super.img      # 8 GiB, whole dynamic partition
 #     lpunpack super.img .                              # yields vendor.img, product.img, ...
 #
-#   Or, if you already have a full dump: data/images/vendor.img in the kernel
-#   repo (gitignored) is the same file. Either way, pass it in:
+#   Or, if you already have a full vendor.img dump, pass it in:
 #
 #     VENDOR_IMG=/path/to/vendor.img scripts/build-hexagonrpc.sh
 #

@@ -10,7 +10,7 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-ids
 # boot (wlp1s0 already exists by the time userspace starts, so udev has passed
 # the point where it reads .link files). That means this unit does NOT need to
 # run before systemd-udev-trigger, which is what lets it also sit after hci0 --
-# the Bluetooth half needs the controller to exist. See the development notes.
+# the Bluetooth half needs the controller to exist. See the machine-id notes.
 Before=bluetooth.service
 After=sys-subsystem-bluetooth-devices-hci0.device
 Wants=sys-subsystem-bluetooth-devices-hci0.device

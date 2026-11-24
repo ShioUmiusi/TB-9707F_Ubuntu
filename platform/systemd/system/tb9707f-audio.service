@@ -3,7 +3,7 @@ Description=Load the Qualcomm audio stack (APR, Q6 DSP services, WCD9385)
 Documentation=file:/usr/libexec/tb9707f/tb9707f-audio-modules
 
 # Why After=graphical.target and not sysinit.target:
-# the development notes records the boot where systemd-modules-load serialised
+# the display bring-up notes records the boot where systemd-modules-load serialised
 # behind a 1.5 s leaf probe, the panel lost its first modeset, and GNOME came up
 # with backlight and no picture. Audio loads a much longer chain than that one
 # probe, so it waits for the display pipeline to finish. The user's instruction

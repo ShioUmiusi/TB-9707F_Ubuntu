@@ -6,7 +6,7 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-sensors
 # the display.
 #
 # IMPORTANT: this unit is deliberately NOT pulled into sysinit.target or
-# basic.target. the development notes in the kernel repo records what happens
+# basic.target. the display bring-up notes in the kernel repo records what happens
 # when a leaf probe lands inside the early synchronous boot: systemd-modules-load
 # serialised behind aw8697's 1.5 s probe, the panel's first modeset lost the race,
 # and GNOME came up with a working backlight and no picture. The same hazard
@@ -18,7 +18,7 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-sensors
 After=graphical.target
 Wants=graphical.target
 # fastrpc has to be loaded before this unit can open /dev/fastrpc-sdsp, and it
-# must not be loaded before the display is up (kernel repo, the development notes
+# must not be loaded before the display is up (the kernel repo docs
 # §9.141). tb9707f-fastrpc.service loads it after graphical.target; this unit
 # only wires the ordering. A modprobe in this unit's own ExecStartPre would be
 # denied by ProtectKernelModules=yes below, silently.
