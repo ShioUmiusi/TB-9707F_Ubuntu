@@ -95,6 +95,7 @@ q6asm -> ADSP ASM -> MultiMedia1 -> +-- RX_CODEC_DMA_RX_0 -> SoundWire -> WCD938
 - 修改系统分区会使保修失效，并可能导致设备无法开机、数据丢失。
 - 软件按「现状」提供，不附带任何明示或暗示担保；使用风险由使用者承担。
 - 本仓不含任何本机固件；`vendor.img` 需自行备份并从自己的设备提取。
+- 设备前提：bootloader 必须已解锁（解锁会清空数据、可能失去保修，且需在 Android 侧申请解锁文件）；未解锁的设备不要尝试刷写。
 
 ## 致谢
 - [Cirrus CS35L45 驱动](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/sound/soc/codecs/cs35l45.c)

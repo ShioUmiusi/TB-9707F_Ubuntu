@@ -95,6 +95,7 @@ Leaf devices are not listed in `modules-load.d`; udev binds them by modalias.
 - Modifying system partitions voids the warranty and can leave the device unbootable or lose data.
 - Provided as is, without warranty of any kind. Use at your own risk.
 - This repository contains no device firmware; back up and extract `vendor.img` from your own device.
+- Prerequisite: an unlocked bootloader (unlocking wipes the device, may void the warranty, and needs an unlock file requested from the vendor's service). Do not flash a locked device.
 
 ## Acknowledgements
 

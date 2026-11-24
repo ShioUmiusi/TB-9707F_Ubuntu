@@ -143,7 +143,7 @@ fi
 # The daemon needs the claim-before-driver patch: without it a client that
 # claims a sensor before the driver is open leaves a stale entry, the next
 # claim takes the "already active" branch and the sensor never starts
-# (kernel repo, the development record). noble's 3.5 has no SSC backend at all.
+# sensors never start. noble's 3.5 has no SSC backend at all.
 IIO_BUILD=${IIO_BUILD:-$here/build/iio-sensor-proxy}
 if [ -f "$IIO_BUILD/usr/libexec/iio-sensor-proxy" ]; then
 	put 755 "$IIO_BUILD/usr/libexec/iio-sensor-proxy" "$PREFIX/libexec/iio-sensor-proxy"
@@ -249,5 +249,4 @@ Enable the services (in the target system):
   systemctl enable --now tb9707f-logrotate.timer
 
 hexagonrpcd-sdsp is ordered after graphical.target on purpose: a DSP round trip inside the early synchronous boot costs the panel its first modeset.
-See the development notes.
 EOF
