@@ -1,7 +1,0 @@
-[Unit]
-Description=Rotate the text logs when they grow past their size cap
-Documentation=file:///usr/share/doc/tb9707f/logging.md
-
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/logrotate /etc/logrotate.d/tb9707f-logs
