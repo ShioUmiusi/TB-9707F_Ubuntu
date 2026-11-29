@@ -224,13 +224,13 @@ mkdir -p "$pkg/DEBIAN"
 cp -a "$out/usr" "$pkg/"
 rm -rf "$pkg/usr/lib/systemd"
 cat > "$pkg/DEBIAN/control" <<EOF
-Package: hexagonrpcd
+Package: hexagonrpcd-tb9707f
 Version: $deb_version
 Architecture: arm64
 Maintainer: TB-9707F local build <dev@tb9707f.local>
 Depends: libc6
-Conflicts: hexagonrpcd (<< 0.5.0)
-Replaces: hexagonrpcd (<< 0.5.0)
+Conflicts: hexagonrpcd
+Replaces: hexagonrpcd
 Provides: hexagonrpcd
 Section: misc
 Priority: optional

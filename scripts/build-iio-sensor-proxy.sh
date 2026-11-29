@@ -133,3 +133,7 @@ chroot "$chroot_dir" rm -rf /tmp/iio-stage
 say "built into $out"
 say "  $(du -h "$out/usr/libexec/iio-sensor-proxy" | cut -f1) iio-sensor-proxy"
 say "install with: sh install.sh   (or DESTDIR=... sh install.sh)"
+
+# --- deb packaging -----------------------------------------------------------
+MODEL_TAG=${MODEL_TAG:-tb9707f}
+sh "$here/scripts/mkdeb.sh" "iio-sensor-proxy-$MODEL_TAG" "${DEB_VERSION:-3.9-1${MODEL_TAG}1}" "$out" iio-sensor-proxy "libc6, libssc"

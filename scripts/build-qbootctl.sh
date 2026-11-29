@@ -120,3 +120,9 @@ esac
 
 say "staged $out/usr/bin/qbootctl ($(stat -c %s "$out/usr/bin/qbootctl") bytes)"
 say "install.sh picks it up from \$out/usr"
+
+# --- deb packaging -----------------------------------------------------------
+# Package the staged tree as a model-suffixed .deb so a distro upgrade of the
+# stock package can never overwrite it (see scripts/mkdeb.sh).
+MODEL_TAG=${MODEL_TAG:-tb9707f}
+sh "$here/scripts/mkdeb.sh" "qbootctl-$MODEL_TAG" "${DEB_VERSION:-0.1.0-1${MODEL_TAG}1}" "$out" qbootctl "libc6"

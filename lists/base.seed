@@ -1,0 +1,17 @@
+# base.seed -- shared userspace base for TB-9707F on Ubuntu 26.04 LTS (resolute).
+# Fed to mmdebstrap --variant=apt --include="$(cat lists/base.seed)".
+# Derivation + the full 332-line closure: docs/planning/research/06.
+#
+# chrony is intentionally absent: in resolute it Conflicts with
+# systemd-timesyncd (both Provide time-daemon); time sync is systemd-timesyncd.
+# iio-sensor-proxy is intentionally absent: this repo ships its own
+# iio-sensor-proxy-tb9707f deb (Provides/Conflicts the distro package name).
+apt
+systemd-timesyncd
+network-manager
+pipewire
+wireplumber
+bluez
+wpasupplicant
+alsa-ucm-conf
+openssh-server

@@ -34,3 +34,11 @@ mkdir -p "$out"
 # The self-test is cheap and catches a broken curve table or a bad build.
 "$out/tb9707f-als" --self-test
 echo "built: $out/tb9707f-als"
+
+# --- deb packaging (single binary -> staged usr/bin) -------------------------
+MODEL_TAG=${MODEL_TAG:-tb9707f}
+stage=$(mktemp -d)
+mkdir -p "$stage/usr/bin"
+install -m 0755 "$out/tb9707f-als" "$stage/usr/bin/tb9707f-als"
+sh "$here/scripts/mkdeb.sh" "tb9707f-als" "${DEB_VERSION:-0.1.0-1${MODEL_TAG}1}" "$stage" "" "libc6, libsystemd0"
+rm -rf "$stage"

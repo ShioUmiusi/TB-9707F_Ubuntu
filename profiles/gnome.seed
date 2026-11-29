@@ -1,0 +1,9 @@
+# gnome.seed -- GNOME desktop add-on layered over base.seed.
+gnome-shell
+gdm3
+gnome-control-center
+nautilus
+gnome-terminal
+yelp
+gnome-settings-daemon
+gnome-session

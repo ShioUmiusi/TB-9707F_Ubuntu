@@ -2,7 +2,7 @@
 
 [中文](README.md) | [English](README.en.md)
 
-联想拯救者 Y700（TB-9707F）的 Ubuntu 24.04 用户态平台文件。
+联想拯救者 Y700（TB-9707F）的 Ubuntu 26.04 LTS（resolute）用户态平台文件。
 内核来自 [TB-9707F_Mainline](https://github.com/ShioUmiusi/TB-9707F_Mainline)。
 
 ## 内容
@@ -21,6 +21,9 @@
 | `platform/journald/`、`platform/logrotate/` | `/etc/` | 日志容量限制 |
 | `platform/src/tb9707f-als.c` | 由 `scripts/build-als.sh` 构建 | 环境光亮度守护进程 |
 | `platform/sources/` | — | hexagonrpc、iio-sensor-proxy、libssc 源码与补丁 |
+| `lists/`、`profiles/` | — | 26.04 基础/桌面/游戏包种子清单 |
+| `scripts/build-image.sh` | — | 用 mmdebstrap 组装 26.04 镜像 |
+| `scripts/mkdeb.sh` | — | 构建产物打成 `-tb9707f` 后缀 .deb |
 
 ## 安装
 
@@ -35,10 +38,40 @@ DESTDIR=/mnt/root sh install.sh    # 安装到已挂载的 rootfs
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
 systemctl enable hexagonrpcd-sdsp.service iio-sensor-proxy.service
 systemctl enable tb9707f-als.service tb9707f-audio.service tb9707f-jack.service
-systemctl enable tb9707f-usb3-retrain.service tb9707f-logrotate.timer
+systemctl enable tb9707f-usb3-retrain.service
 ```
 
 `install.sh` 不调用包管理器。
+`install.sh` 不调用包管理器。
+
+## 构建 26.04 LTS 镜像
+
+底座是 Ubuntu 26.04 LTS（resolute，arm64），包清单拆三层喂给 mmdebstrap：
+
+```
+lists/base.seed          # 共用底座（DE 无关，含 apt / systemd-timesyncd）
+profiles/gnome.seed      # GNOME 桌面叠加
+profiles/gamescope.seed  # gamescope 叠加（需 multiverse）
+```
+
+```sh
+sudo sh scripts/build-image.sh base        # 纯底座
+sudo sh scripts/build-image.sh gnome       # base + GNOME
+sudo sh scripts/build-image.sh gamescope   # base + gamescope
+```
+
+脚本在镜像里跑 `install.sh` 铺平台文件、enable 单元，并把 `build/deb/*.deb` 顺带装上。清单来源与实测包数见 `docs/planning/research/06`（base 332 / gnome 621 / gamescope 156 行闭包）。resolute 的坑：minbase 无 `apt`；`chrony` 与 `systemd-timesyncd` 互斥（base 用后者）；gamescope 在 multiverse。
+
+## 自编译组件打包（deb）
+
+自编的 `hexagonrpcd`、`qbootctl`、`iio-sensor-proxy`、`tb9707f-als` 用 `scripts/mkdeb.sh` 打成 **模型后缀** 包（`<name>-tb9707f`），并对同名发行版包声明 `Conflicts/Replaces/Provides`，这样发行版升级不会覆盖我们的二进制。各 `scripts/build-*.sh` 末尾自行调用，产物落 `build/deb/`。
+
+```sh
+sh scripts/build-qbootctl.sh        # 末尾产出 qbootctl-tb9707f_*.deb
+sh scripts/mkdeb.sh NAME VERSION SRCDIR [STOCK] [DEPENDS]   # 通用入口
+```
+
+装好后 `apt-mark hold <name>-tb9707f` 可进一步钉住版本。
 
 ## 运行时依赖
 

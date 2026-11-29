@@ -2,7 +2,7 @@
 
 [中文](README.md) | [English](README.en.md)
 
-Userspace platform files for Ubuntu 24.04 on the Lenovo Legion Y700 (TB-9707F).
+Userspace platform files for Ubuntu 26.04 LTS (resolute) on the Lenovo Legion Y700 (TB-9707F).
 Kernel: [TB-9707F_Mainline](https://github.com/ShioUmiusi/TB-9707F_Mainline).
 
 ## Contents
@@ -21,6 +21,9 @@ Kernel: [TB-9707F_Mainline](https://github.com/ShioUmiusi/TB-9707F_Mainline).
 | `platform/journald/`, `platform/logrotate/` | `/etc/` | log size limits |
 | `platform/src/tb9707f-als.c` | built by `scripts/build-als.sh` | ambient brightness daemon |
 | `platform/sources/` | — | hexagonrpc, iio-sensor-proxy, libssc sources and patches |
+| `lists/`, `profiles/` | — | 26.04 base/desktop/gamescope package seeds |
+| `scripts/build-image.sh` | — | assemble the 26.04 image with mmdebstrap |
+| `scripts/mkdeb.sh` | — | wrap a build tree into a `-tb9707f` .deb |
 
 ## Install
 
@@ -35,10 +38,32 @@ Enable after install:
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
 systemctl enable hexagonrpcd-sdsp.service iio-sensor-proxy.service
 systemctl enable tb9707f-als.service tb9707f-audio.service tb9707f-jack.service
-systemctl enable tb9707f-usb3-retrain.service tb9707f-logrotate.timer
+systemctl enable tb9707f-usb3-retrain.service
 ```
 
 `install.sh` does not call a package manager.
+
+## Building the 26.04 LTS image
+
+Base is Ubuntu 26.04 LTS (resolute, arm64); package sets are layered for mmdebstrap:
+
+```
+lists/base.seed          # shared base (DE-agnostic; apt + systemd-timesyncd)
+profiles/gnome.seed      # GNOME overlay
+profiles/gamescope.seed  # gamescope overlay (needs multiverse)
+```
+
+```sh
+sudo sh scripts/build-image.sh base        # base only
+sudo sh scripts/build-image.sh gnome       # base + GNOME
+sudo sh scripts/build-image.sh gamescope   # base + gamescope
+```
+
+The script runs `install.sh` in the image, enables the units and installs `build/deb/*.deb`. Sets and measured counts: `docs/planning/research/06`. resolute gotchas: minbase has no `apt`; `chrony` Conflicts `systemd-timesyncd` (base uses the latter); gamescope is in multiverse.
+
+## Packaging our debs
+
+`hexagonrpcd`, `qbootctl`, `iio-sensor-proxy`, `tb9707f-als` are built by `scripts/build-*.sh` and wrapped by `scripts/mkdeb.sh` under a **model-suffixed** name (`<name>-tb9707f`) with `Conflicts/Replaces/Provides` against the distro package, so a distro upgrade never overwrites our binary. Output: `build/deb/`. Afterwards `apt-mark hold <name>-tb9707f`.
 
 ## Runtime packages
 
