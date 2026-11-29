@@ -211,6 +211,40 @@ for m in /proc /dev /sys; do umount "$chroot_dir$m" 2>/dev/null || true; done
 n_cfg=$(find "$prefix/sensors/config" -type f | wc -l)
 [ "$n_cfg" -gt 20 ] || say "warning: only $n_cfg sensor config files -- is VENDOR_IMG the right one?"
 
+# --- 4. deb ---------------------------------------------------------------
+#
+# Same tree, packaged, so the daemon is owned by dpkg instead of being a
+# hand-copied binary into /usr/bin (which dpkg reports as "file modified"
+# and apt will happily overwrite). The unit under platform/systemd/ stays
+# the curated one and is deliberately NOT shipped here.
+deb_version=${DEB_VERSION:-0.5.0-1tb9707f1}
+pkg=$(dirname "$out")/pkg-hexagonrpcd
+rm -rf "$pkg"
+mkdir -p "$pkg/DEBIAN"
+cp -a "$out/usr" "$pkg/"
+rm -rf "$pkg/usr/lib/systemd"
+cat > "$pkg/DEBIAN/control" <<EOF
+Package: hexagonrpcd
+Version: $deb_version
+Architecture: arm64
+Maintainer: TB-9707F local build <dev@tb9707f.local>
+Depends: libc6
+Conflicts: hexagonrpcd (<< 0.5.0)
+Replaces: hexagonrpcd (<< 0.5.0)
+Provides: hexagonrpcd
+Section: misc
+Priority: optional
+Description: FastRPC daemon for Qualcomm DSPs (TB-9707F local build)
+ Upstream 0.5.0 with the TB-9707F patch series from
+ platform/sources/hexagonrpc/patches, built in an arm64 chroot.
+EOF
+(cd "$pkg" && find usr -type f | xargs md5sum > DEBIAN/md5sums)
+deb_out=$(dirname "$out")/hexagonrpcd_${deb_version}_arm64.deb
+rm -f "$deb_out"
+dpkg-deb --build "$pkg" "$deb_out" >/dev/null
+rm -rf "$pkg"
+say "packaged $(basename "$deb_out")"
+
 say "built into $out"
 say "  hexagonrpcd $(du -h "$out/usr/bin/hexagonrpcd" | cut -f1), $n_cfg sensor config files"
 say "install with: sh install.sh   (or DESTDIR=... sh install.sh)"
