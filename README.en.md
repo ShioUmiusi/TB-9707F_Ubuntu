@@ -59,7 +59,7 @@ sudo sh scripts/build-image.sh gnome       # base + GNOME
 sudo sh scripts/build-image.sh gamescope   # base + gamescope
 ```
 
-The script runs `install.sh` in the image, enables the units and installs `build/deb/*.deb`. Sets and measured counts: `docs/planning/research/06`. resolute gotchas: minbase has no `apt`; `chrony` Conflicts `systemd-timesyncd` (base uses the latter); gamescope is in multiverse.
+The script runs `install.sh` in the image, enables the units and installs `build/deb/*.deb`. Measured closure is roughly 332 / 621 / 156 packages for base / gnome / gamescope. resolute gotchas: minbase has no `apt`; `chrony` Conflicts `systemd-timesyncd` (base uses the latter); gamescope is in multiverse.
 
 ## Packaging our debs
 

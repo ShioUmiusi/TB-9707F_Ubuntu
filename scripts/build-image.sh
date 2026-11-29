@@ -8,8 +8,7 @@
 #   sudo sh scripts/build-image.sh gamescope
 #
 # On a non-arm64 host you need mmdebstrap, qemu-user-static and binfmt_misc
-# registered for aarch64; run as root. See docs/planning/research/05 and 06
-# for the exact chroot/binfmt setup and the measured package counts.
+# registered for aarch64 (e.g. update-binfmts --enable qemu-aarch64); run as root.
 set -eu
 profile=${1:-base}
 here=$(cd "$(dirname "$0")/.." && pwd)

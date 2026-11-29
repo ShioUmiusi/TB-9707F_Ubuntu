@@ -60,7 +60,7 @@ sudo sh scripts/build-image.sh gnome       # base + GNOME
 sudo sh scripts/build-image.sh gamescope   # base + gamescope
 ```
 
-脚本在镜像里跑 `install.sh` 铺平台文件、enable 单元，并把 `build/deb/*.deb` 顺带装上。清单来源与实测包数见 `docs/planning/research/06`（base 332 / gnome 621 / gamescope 156 行闭包）。resolute 的坑：minbase 无 `apt`；`chrony` 与 `systemd-timesyncd` 互斥（base 用后者）；gamescope 在 multiverse。
+脚本在镜像里跑 `install.sh` 铺平台文件、enable 单元，并把 `build/deb/*.deb` 顺带装上。实测闭包约 base 332 / gnome 621 / gamescope 156 个包。resolute 的坑：minbase 无 `apt`；`chrony` 与 `systemd-timesyncd` 互斥（base 用后者）；gamescope 在 multiverse。
 
 ## 自编译组件打包（deb）
 

@@ -1,6 +1,6 @@
 # base.seed -- shared userspace base for TB-9707F on Ubuntu 26.04 LTS (resolute).
 # Fed to mmdebstrap --variant=apt --include="$(cat lists/base.seed)".
-# Derivation + the full 332-line closure: docs/planning/research/06.
+# The full closure is ~332 packages on resolute; the entries below are the explicit seeds.
 #
 # chrony is intentionally absent: in resolute it Conflicts with
 # systemd-timesyncd (both Provide time-daemon); time sync is systemd-timesyncd.
