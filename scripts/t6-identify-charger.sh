@@ -41,7 +41,7 @@ for p in /sys/class/power_supply/*/; do
 	done
 done
 echo '-- modprobe/load config that may arm a write gate'
-grep -r . /etc/modprobe.d/ /etc/modules-load.d/ 2>/dev/null || true
+grep -r . --exclude='*.bak*' /etc/modprobe.d/ /etc/modules-load.d/ 2>/dev/null || true
 echo '-- loaded power modules'
 grep -e '^qcom_' -e '^smb' -e 'charger' /proc/modules || echo '(none)'
 echo '== end =='
