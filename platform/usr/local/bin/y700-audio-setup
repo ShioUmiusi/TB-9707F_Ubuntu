@@ -1,5 +1,5 @@
 #!/bin/bash
-# y700-audio-setup — TB-9707F 扬声器安全配置（参照 q706f-audio-setup，2 颗 CS35L45）
+# y700-audio-setup — TB-9707F 扬声器安全配置（参照 q706f，2 颗 CS35L45）
 # 用法: y700-audio-setup [analog] [digital]
 set +e
 CONF=/etc/y700-audio/speakers.conf
@@ -21,11 +21,12 @@ for i in 1 2; do
   ss "SPK$i ASP_TX4 Source"     Zero
   ss "SPK$i DSP_RX5 Source"     VDD_BATTMON
   ss "SPK$i DSP_RX6 Source"     VDD_BSTMON
+  ss "SPK$i DSP_RX7 Source"     CLASSH_TGT
   ss "SPK$i Amplifier Mode"     SPK
   ss "SPK$i Analog PCM Volume"  "$ANALOG"
   ss "SPK$i Digital PCM Volume" "$DIGITAL"
   ss "SPK$i DSP1 Preload"       on
   ss "SPK$i AMP Enable"         on
 done
-echo "y700-audio: Analog=$ANALOG Digital=$DIGITAL 已应用（2 颗）"
+echo "y700-audio: Analog=$ANALOG Digital=$DIGITAL 已应用（2 颗，含 RX5/6/7 保护输入）"
 exit 0
