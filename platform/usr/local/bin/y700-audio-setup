@@ -1,0 +1,31 @@
+#!/bin/bash
+# y700-audio-setup — TB-9707F 扬声器安全配置（参照 q706f-audio-setup，2 颗 CS35L45）
+# 用法: y700-audio-setup [analog] [digital]
+set +e
+CONF=/etc/y700-audio/speakers.conf
+ANALOG=${1:-}; DIGITAL=${2:-}
+[ -z "$ANALOG" ] || [ -z "$DIGITAL" ] && [ -f "$CONF" ] && . "$CONF"
+ANALOG=${ANALOG:-1}; DIGITAL=${DIGITAL:-300}
+CARD=0
+[ -f /proc/asound/card0/id ] || { echo "y700-audio: 声卡0不存在" >&2; exit 1; }
+for i in $(seq 1 20); do amixer -c $CARD sget "SPK1 Amplifier Mode" >/dev/null 2>&1 && break; sleep 0.5; done
+amixer -c $CARD sget "SPK1 Amplifier Mode" >/dev/null 2>&1 || { echo "y700-audio: SPK 控件不可用" >&2; exit 1; }
+ss() { amixer -c $CARD sset "$1" "$2" >/dev/null 2>&1; }
+for i in 1 2; do
+  ss "SPK$i DSP1 Firmware"      Protection
+  ss "SPK$i DSP_RX1 Source"     ASP_RX1
+  ss "SPK$i DSP_RX2 Source"     ASP_RX2
+  ss "SPK$i ASP_TX1 Source"     Zero
+  ss "SPK$i ASP_TX2 Source"     Zero
+  ss "SPK$i ASP_TX3 Source"     Zero
+  ss "SPK$i ASP_TX4 Source"     Zero
+  ss "SPK$i DSP_RX5 Source"     VDD_BATTMON
+  ss "SPK$i DSP_RX6 Source"     VDD_BSTMON
+  ss "SPK$i Amplifier Mode"     SPK
+  ss "SPK$i Analog PCM Volume"  "$ANALOG"
+  ss "SPK$i Digital PCM Volume" "$DIGITAL"
+  ss "SPK$i DSP1 Preload"       on
+  ss "SPK$i AMP Enable"         on
+done
+echo "y700-audio: Analog=$ANALOG Digital=$DIGITAL 已应用（2 颗）"
+exit 0
