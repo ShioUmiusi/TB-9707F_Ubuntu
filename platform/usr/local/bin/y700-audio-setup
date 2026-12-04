@@ -6,7 +6,7 @@ set +e
 CONF=/etc/y700-audio/speakers.conf
 ANALOG=${1:-}; DIGITAL=${2:-}
 [ -z "$ANALOG" ] || [ -z "$DIGITAL" ] && [ -f "$CONF" ] && . "$CONF"
-ANALOG=${ANALOG:-0}; DIGITAL=${DIGITAL:-300}
+ANALOG=${ANALOG:-0}; DIGITAL=${DIGITAL:-409}
 CARD=0; FAIL=0; CTL=/tmp/y700-ctls.$$
 [ -f /proc/asound/card0/id ] || { echo "y700-audio: 声卡0不存在" >&2; exit 1; }
 amixer -c $CARD controls > $CTL 2>/dev/null
