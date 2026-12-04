@@ -1,35 +1,39 @@
 #!/bin/bash
-# y700-audio-setup — TB-9707F 扬声器配置
-# 依据：vendor.img:/etc/mixer_paths_mtp.xml 第 333-386 行（本机出厂调音）
-#       对照：.ref/vendor-tree（QRD，仅参考，不作取值依据）
-# 用法: y700-audio-setup [analog] [digital]
+# y700-audio-setup — TB-9707F 扬声器配置（vendor-exact）
+# 依据 vendor.img:/etc/mixer_paths_mtp.xml 333-386
+# 本卡教训: sset 名字 静默失败; cset name= 对 pswitch 也失败 => 一律走 numid。
 set +e
 CONF=/etc/y700-audio/speakers.conf
 ANALOG=${1:-}; DIGITAL=${2:-}
 [ -z "$ANALOG" ] || [ -z "$DIGITAL" ] && [ -f "$CONF" ] && . "$CONF"
-ANALOG=${ANALOG:-0}; DIGITAL=${DIGITAL:-300}   # vendor: Analog=0 (dB_10)
-CARD=0
+ANALOG=${ANALOG:-0}; DIGITAL=${DIGITAL:-300}
+CARD=0; FAIL=0; CTL=/tmp/y700-ctls.$$
 [ -f /proc/asound/card0/id ] || { echo "y700-audio: 声卡0不存在" >&2; exit 1; }
-ss() { amixer -c $CARD sset "$1" "$2" >/dev/null 2>&1; }
+amixer -c $CARD controls > $CTL 2>/dev/null
+numid_of() { grep -F "name='$1'" $CTL | head -1 | sed 's/numid=//;s/,.*//'; }
+set_ctl() {
+  n=$(numid_of "$1")
+  if [ -z "$n" ]; then echo "  ? 无此控件: $1" >&2; FAIL=$((FAIL+1)); return; fi
+  amixer -c $CARD cset numid=$n "$2" >/dev/null 2>&1 || { echo "  ! 失败: $1=$2" >&2; FAIL=$((FAIL+1)); }
+}
 for i in 1 2; do
-  ss "SPK$i DSP1 Firmware"      Protection
-  ss "SPK$i Amplifier Mode"     SPK
-  ss "SPK$i Analog PCM Volume"  "$ANALOG"
-  ss "SPK$i Digital PCM Volume" "$DIGITAL"
-  # PICL 输入（vendor: RX3=VMON RX4=IMON RX5=VDD_BATTMON RX6=VDD_BSTMON RX7=CLASSH_TGT RX8=VDD_BATTMON）
-  ss "SPK$i DSP_RX3 Source"     VMON
-  ss "SPK$i DSP_RX4 Source"     IMON
-  ss "SPK$i DSP_RX5 Source"     VDD_BATTMON
-  ss "SPK$i DSP_RX6 Source"     VDD_BSTMON
-  ss "SPK$i DSP_RX7 Source"     CLASSH_TGT
-  ss "SPK$i DSP_RX8 Source"     VDD_BATTMON
-  ss "SPK$i DSP1 Preload"       on
-  ss "SPK$i AMP Enable"         on
+  set_ctl "SPK$i DSP1 Firmware"      Protection
+  set_ctl "SPK$i Amplifier Mode"     SPK
+  set_ctl "SPK$i Analog PCM Volume"  "$ANALOG"
+  set_ctl "SPK$i Digital PCM Volume" "$DIGITAL"
+  set_ctl "SPK$i DSP_RX1 Source"     ASP_RX1
+  set_ctl "SPK$i DSP_RX2 Source"     ASP_RX2
+  set_ctl "SPK$i DSP_RX3 Source"     VMON
+  set_ctl "SPK$i DSP_RX4 Source"     IMON
+  set_ctl "SPK$i DSP_RX5 Source"     VDD_BATTMON
+  set_ctl "SPK$i DSP_RX6 Source"     VDD_BSTMON
+  set_ctl "SPK$i DSP_RX7 Source"     CLASSH_TGT
+  set_ctl "SPK$i DSP_RX8 Source"     VDD_BATTMON
+  set_ctl "SPK$i DSP1 Preload Switch"       1
+  set_ctl "SPK$i AMP Enable Switch"         1
 done
-# 数据/回声参考（vendor: SPK1 TX1=VMON TX2=Zero；SPK2 TX1=Zero TX2=VMON）
-ss "SPK1 DSP_RX1 Source" ASP_RX1; ss "SPK1 DSP_RX2 Source" ASP_RX2
-ss "SPK2 DSP_RX1 Source" ASP_RX1; ss "SPK2 DSP_RX2 Source" ASP_RX2
-ss "SPK1 ASP_TX1 Source" VMON;   ss "SPK1 ASP_TX2 Source" Zero
-ss "SPK2 ASP_TX1 Source" Zero;   ss "SPK2 ASP_TX2 Source" VMON
-echo "y700-audio: Analog=$ANALOG Digital=$DIGITAL 已应用（vendor 值，2 颗）"
-exit 0
+set_ctl "SPK1 ASP_TX1 Source" VMON; set_ctl "SPK1 ASP_TX2 Source" Zero
+set_ctl "SPK2 ASP_TX1 Source" Zero; set_ctl "SPK2 ASP_TX2 Source" VMON
+rm -f $CTL
+echo "y700-audio: Analog=$ANALOG Digital=$DIGITAL 失败项=$FAIL"
+[ $FAIL -eq 0 ] || exit 2
