@@ -1,7 +1,7 @@
 [Unit]
 Description=Route audio to the speakers only while the headphone jack is empty
 Documentation=file:///usr/share/doc/tb9707f/audio.md
-After=tb9707f-audio.service graphical.target
+After=tb9707f-audio.service alsa-restore.service graphical.target
 Wants=tb9707f-audio.service
 
 [Service]

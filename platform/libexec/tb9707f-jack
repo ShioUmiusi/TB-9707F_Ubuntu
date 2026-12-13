@@ -24,6 +24,7 @@ on with the headphones still plugged in, with nothing to put it back.
 import fcntl
 import glob
 import os
+import re
 import select
 import struct
 import subprocess
@@ -124,9 +125,22 @@ def set_speakers(on):
         amixer(idx, "cset", "name=" + name, "on" if on else "off")
 
 
+def enum_is(idx, name, want):
+    out = amixer(idx, "cget", "name=" + name)
+    m_item = re.search(r"Item #(\d+) '%s'" % re.escape(want), out)
+    m_val = re.search(r": values=(\d+)", out)
+    return bool(m_item and m_val and m_item.group(1) == m_val.group(1))
+
+
 def speaker_route_on(idx):
     out = amixer(idx, "cget", "name=" + SPK_MIXER)
     if "values=on" in out:
+        # Also verify DSP protection & SPK1 slot routing were not clobbered
+        # (e.g. by udev 90-alsa-restore.rules or alsa-restore.service).
+        if not (enum_is(idx, "SPK1 DACPCM Source", "DSP_TX1") and
+                enum_is(idx, "SPK2 DACPCM Source", "DSP_TX1") and
+                enum_is(idx, "SPK1 DSP_RX1 Source", "ASP_RX2")):
+            return False
         return True
     if "values=off" in out:
         return False
