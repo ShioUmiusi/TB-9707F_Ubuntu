@@ -68,8 +68,13 @@ def card_index():
 
 def amixer(idx, *args):
     try:
-        return subprocess.run(["amixer", "-c", idx] + list(args),
-                              capture_output=True, text=True, check=False).stdout
+        res = subprocess.run(["amixer", "-c", idx] + list(args),
+                             capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            print("tb9707f-jack: amixer %s failed (%d): %s" %
+                  (" ".join(args), res.returncode, res.stderr.strip()),
+                  file=sys.stderr, flush=True)
+        return res.stdout
     except OSError:
         return ""
 
@@ -87,16 +92,34 @@ def set_speakers(on):
     amixer(idx, "cset", "name=" + HP_MIXER, "off" if on else "on")
     amixer(idx, "cset", "name=" + SPK_MIXER, "on" if on else "off")
     if on:
-        # Route the I2S samples past the on-chip DSP straight into the DAC, at
-        # the vendor path levels.  Without this the amplifier is enabled but
-        # fed from a mux parked at "Zero", which is another silent backend that
-        # stalls the shared ASM session.
-        # 左声道去 ASP_RX1、右声道去 ASP_RX2。两颗以前都指向 ASP_RX1，
-        # 于是右声道被混掉：右侧实测比左侧低 23.9 dB。
-        for n, src in (("SPK1", "ASP_RX1"), ("SPK2", "ASP_RX2")):
-            amixer(idx, "cset", "name=%s DACPCM Source" % n, src)
-            amixer(idx, "cset", "name=%s Digital PCM Volume" % n, "409")
-            amixer(idx, "cset", "name=%s Analog PCM Volume" % n, "3")
+        # Route speakers through the CS35L45 on-chip DSP Protection firmware
+        # (vendor mixer_paths_mtp.xml:332-386 + <path name="speaker">:2490-2501).
+        # Mainline leaves ASP_FRAME_CONTROL5 (0x4820) at 0x100 on both amps, so
+        # SPK1 swaps DSP_RX1/RX2 to match vendor ASPRX1=slot1 / SPK2 ASPRX1=slot0
+        # (verified physically Front Left / Front Right via speaker-test).
+        for n, rx1, rx2, tx1, tx2 in (
+            ("SPK1", "ASP_RX2", "ASP_RX1", "VMON", "Zero"),
+            ("SPK2", "ASP_RX1", "ASP_RX2", "Zero", "VMON"),
+        ):
+            for ctl, val in (
+                ("DSP1 Firmware", "Protection"),
+                ("Amplifier Mode", "SPK"),
+                ("DSP_RX1 Source", rx1),
+                ("DSP_RX2 Source", rx2),
+                ("DSP_RX3 Source", "VMON"),
+                ("DSP_RX4 Source", "IMON"),
+                ("DSP_RX5 Source", "VDD_BATTMON"),
+                ("DSP_RX6 Source", "VDD_BSTMON"),
+                ("DSP_RX7 Source", "CLASSH_TGT"),
+                ("DSP_RX8 Source", "VDD_BATTMON"),
+                ("ASP_TX1 Source", tx1),
+                ("ASP_TX2 Source", tx2),
+                ("DACPCM Source", "DSP_TX1"),
+                ("Digital PCM Volume", "409"),
+                ("Analog PCM Volume", "3"),
+                ("DSP1 Preload Switch", "on"),
+            ):
+                amixer(idx, "cset", "name=%s %s" % (n, ctl), val)
     for name in SPK_AMPS:
         amixer(idx, "cset", "name=" + name, "on" if on else "off")
 
