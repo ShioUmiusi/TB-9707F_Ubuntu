@@ -190,6 +190,12 @@ for f in "$here"/platform/wireplumber/main.lua.d/*.lua; do
 		"$SYSCONFDIR/wireplumber/main.lua.d/$(basename "$f")"
 done
 
+# Chromium Wayland + SM8250 qcom-iris V4L2 hardware video decode flags.
+# Chromium itself is installed during/after OOBE; dropping this file under
+# /etc/chromium.d/ makes it take effect automatically once Chromium is present.
+put 644 platform/etc/chromium.d/tb9707f-video \
+	"$SYSCONFDIR/chromium.d/tb9707f-video"
+
 UCM2=$DESTDIR$PREFIX/share/alsa/ucm2
 install -d -m 755 "$UCM2/Lenovo/tb9707f" "$UCM2/conf.d/sm8250"
 put 644 platform/alsa-ucm2/Lenovo/tb9707f/HiFi.conf \

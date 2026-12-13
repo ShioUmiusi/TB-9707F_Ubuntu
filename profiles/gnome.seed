@@ -7,3 +7,11 @@ gnome-terminal
 yelp
 gnome-settings-daemon
 gnome-session
+# Zero-copy V4L2/DMA-BUF video player (showtime pulls gstreamer1.0-gtk4,
+# gstreamer1.0-plugins-good, gstreamer1.0-gl; plugins-bad provides h264parse/
+# h265parse/faad, libav provides AAC and software fallback decoders).
+# Browser (native arm64 Chromium) is deferred to OOBE; its Wayland+V4L2 decode
+# flags are pre-installed via /etc/chromium.d/tb9707f-video.
+showtime
+gstreamer1.0-plugins-bad
+gstreamer1.0-libav

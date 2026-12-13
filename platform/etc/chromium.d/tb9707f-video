@@ -1,0 +1,6 @@
+# Hardware video decode on SM8250 (qcom-iris V4L2 stateful M2M) over Wayland.
+# Loaded automatically by /usr/bin/chromium whenever Chromium (e.g. native arm64
+# deb installed during/after OOBE) is present; harmless if Chromium is absent.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --ozone-platform-hint=auto"
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,PreferV4L2VideoAcceleration"
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --ignore-gpu-blocklist"
