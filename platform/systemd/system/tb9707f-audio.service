@@ -2,13 +2,8 @@
 Description=Load the Qualcomm audio stack (APR, Q6 DSP services, WCD9385)
 Documentation=file:/usr/libexec/tb9707f/tb9707f-audio-modules
 
-# Why After=graphical.target and not sysinit.target:
-# the display bring-up notes records the boot where systemd-modules-load serialised
-# behind a 1.5 s leaf probe, the panel lost its first modeset, and GNOME came up
-# with backlight and no picture. Audio loads a much longer chain than that one
-# probe, so it waits for the display pipeline to finish. The user's instruction
-# (m15960) is explicit: every subsystem, audio included, initialises after the
-# display, never during it.
+# Ordered after graphical.target so audio module loading and UCM setup do not
+# contend with early display modeset bring-up.
 #
 # The ordering inside the script is a real dependency chain, not a preference:
 # pinctrl -> apr -> q6* -> lpass macros -> soundwire -> codec -> machine driver.
@@ -29,9 +24,7 @@ ExecStart=/usr/libexec/tb9707f/tb9707f-audio-modules
 # WantedBy=graphical.target plus After=this-service forms an ordering
 # cycle with graphical.target (this service is After=graphical.target),
 # and systemd resolves cycles by DELETING the new job -- the verb is then
-# never applied and nothing in the log says so. Same trap as
-# history.md §9.149 (ConditionPathExists evaluated before udev made
-# the symlink).
+# never applied silently.
 ExecStartPost=/usr/libexec/tb9707f/tb9707f-audio-ucm
 # The daemon-less version has nothing to restart; if the DSP crashes the whole
 # remoteproc stack is recovered and this unit is pulled in again by the

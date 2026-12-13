@@ -11,14 +11,8 @@ Documentation=https://github.com/linux-msm/qbootctl
 # the seven attempts. That is the "it booted to the bootloader again" symptom.
 # This unit clears the bit once per boot so reboots are free.
 #
-# Ordering: the GPT write is only correct on a system that finished booting, and
-# it must not sit in the early synchronous path -- the same reason
-# tb9707f-audio.service and hexagonrpcd-sdsp.service are late (the development notes
-# §9.141: an early slow probe costs the panel its first modeset).
-#
-# After=multi-user.target is not enough on its own: the by-partlabel symlink is
-# created by udev asynchronously, and on 2026-11-14 this unit was skipped at
-# 17:51:58 while the symlink appeared at 17:52:00 -- two seconds later. A
+# Ordering: wait until multi-user.target and the udev-created boot_a device
+# unit exist; a plain ConditionPathExists on the symlink can race udev. A
 # ConditionPathExists on that symlink therefore rejected the unit. Name the
 # device unit instead, which systemd waits for, and drop the condition.
 After=multi-user.target dev-disk-by\x2dpartlabel-boot_a.device

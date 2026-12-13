@@ -2,8 +2,7 @@
 # tb9707f-ids -- give this install its network identities.
 #
 # One service, one read of the persist partition, every identity that lives
-# there. Adding a second service that mounts persist again is the thing this
-# file exists to prevent: see docs/STATE.md "身份与校准值都来自 persist".
+# there, avoiding multiple services mounting persist independently.
 #
 # What it does:
 #   1. Bluetooth public address -> handed to the controller now
@@ -32,7 +31,7 @@
 #   2. the persist partition                   -- the factory values
 #   3. derived from /etc/machine-id            -- stable per install, not factory
 #
-# 2026-11-13. Same problem, same shape as tb323fu-gen-ids + tb323fu-btaddr.
+# Follows the same design pattern as tb323fu-gen-ids + tb323fu-btaddr.
 
 set -eu
 

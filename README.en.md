@@ -1,134 +1,106 @@
-# TB-9707F Ubuntu
+# TB-9707F Ubuntu Platform
 
 [中文](README.md) | [English](README.en.md)
 
-Userspace platform files for Ubuntu 26.04 LTS (resolute) on the Lenovo Legion Y700 (TB-9707F).
-Kernel: [TB-9707F_Mainline](https://github.com/ShioUmiusi/TB-9707F_Mainline).
+Userspace platform files and Ubuntu 26.04 LTS (`resolute`, `arm64`) root filesystem build scripts for the **Lenovo Legion Y700 (2022, model `TB-9707F`, Qualcomm SM8250-AC)**.
 
-## Contents
+> [!WARNING]
+> **Status: work in progress.** Companion mainline kernel: [TB-9707F_Mainline](https://github.com/ShioUmiusi/TB-9707F_Mainline). This repository contains userspace integration files and rootfs build scripts only — no kernel images or proprietary vendor firmware are redistributed.
 
-| Path | Installed to | Purpose |
+## Repository Layout
+
+| Path | Installed To | Purpose |
 |---|---|---|
-| `install.sh` | — | installer, honours `DESTDIR` / `PREFIX` / `SYSCONFDIR` |
-| `platform/libexec/tb9707f-*` | `/usr/libexec/tb9707f/` | service helpers |
-| `platform/systemd/system/` | `/usr/lib/systemd/system/` | units |
-| `platform/alsa-ucm2/` | `/usr/share/alsa/ucm2/` | UCM for WCD9385 + 2x CS35L45 |
-| `platform/wireplumber/` | `/etc/wireplumber/` | PipeWire rules |
-| `platform/udev/` | `/usr/lib/udev/rules.d/` | iio-sensor-proxy and fastrpc nodes |
-| `platform/dbus-1/` | `/usr/share/dbus-1/system.d/` | SensorProxy policy |
-| `platform/dconf/`, `platform/gnome-extensions/` | `/etc/dconf/`, `/usr/share/gnome-shell/extensions/` | ambient brightness, slider sync |
-| `platform/modprobe.d/`, `platform/modules-load.d/` | `/etc/` | provider modules only |
-| `platform/journald/`, `platform/logrotate/` | `/etc/` | log size limits |
-| `platform/src/tb9707f-als.c` | built by `scripts/build-als.sh` | ambient brightness daemon |
-| `platform/sources/` | — | hexagonrpc, iio-sensor-proxy, libssc sources and patches |
-| `lists/`, `profiles/` | — | 26.04 base/desktop/gamescope package seeds |
-| `scripts/build-image.sh` | — | assemble the 26.04 image with mmdebstrap |
-| `scripts/mkdeb.sh` | — | wrap a build tree into a `-tb9707f` .deb |
+| `install.sh` | — | Platform file installer (`DESTDIR` / `PREFIX` / `SYSCONFDIR`, does not invoke a package manager) |
+| `platform/libexec/tb9707f-*` | `/usr/libexec/tb9707f/` | Audio, headphone jack switching, persistent ID, and sensor helper scripts |
+| `platform/systemd/system/` | `/usr/lib/systemd/system/` | systemd service units |
+| `platform/alsa-ucm2/` | `/usr/share/alsa/ucm2/` | ALSA UCM2 profiles for WCD9385 (3.5 mm / dual-mic) and 2× CS35L45 speakers |
+| `platform/etc/pipewire/pipewire.conf.d/` | `/etc/pipewire/pipewire.conf.d/` | PipeWire allowed sample rates (`44.1 / 48 / 88.2 / 96 kHz`) |
+| `platform/etc/wireplumber/wireplumber.conf.d/` | `/etc/wireplumber/wireplumber.conf.d/` | WirePlumber 0.5 SPA-JSON format rules (`S24LE` playback, `S16LE` capture) |
+| `platform/etc/chromium.d/tb9707f-video` | `/etc/chromium.d/tb9707f-video` | Chromium Wayland and `qcom-iris` V4L2 hardware decode flags |
+| `platform/udev/`, `platform/dbus-1/` | `/usr/lib/udev/rules.d/`, `/usr/share/dbus-1/system.d/` | `fastrpc` / `iio-sensor-proxy` device node rules and D-Bus policy |
+| `platform/dconf/`, `platform/gnome-extensions/` | `/etc/dconf/`, `/usr/share/gnome-shell/extensions/` | Ambient backlight policy and GNOME brightness slider sync extension |
+| `platform/modprobe.d/`, `platform/modules-load.d/` | `/etc/` | Base provider module configuration |
+| `platform/journald/`, `platform/logrotate/` | `/etc/` | Persistent log size caps |
+| `platform/src/tb9707f-als.c` | built via `scripts/build-als.sh` | Ambient light automatic brightness daemon |
+| `platform/sources/` | — | Upstream sources and local patches for `hexagonrpc`, `iio-sensor-proxy`, `libssc` |
+| `lists/`, `profiles/` | — | Ubuntu 26.04 package seeds (`base` / `gnome` / `gamescope`) |
+| `scripts/build-image.sh`, `scripts/mkdeb.sh` | — | `mmdebstrap` rootfs builder and `-tb9707f` `.deb` packaging script |
 
-## Install
+## Platform Files vs. Locally Built Components
+
+`install.sh` installs the static configuration files, helpers, and systemd units directly. The following four components require local compilation or extraction from your own stock `vendor.img` into `build/` beforehand (no prebuilt binaries or proprietary files are committed to this repository):
+
+| Component | Build Script | Source / Purpose |
+|---|---|---|
+| `qbootctl` | `scripts/build-qbootctl.sh` | Marks the active A/B slot boot-successful so ABL does not exhaust retry slots and fall back to fastboot |
+| `hexagonrpcd` + sensor config tree | `VENDOR_IMG=<vendor.img> scripts/build-hexagonrpc.sh` | Builds `hexagonrpcd` and extracts sensor and ACDB files from your stock `vendor.img` |
+| `iio-sensor-proxy` (SSC backend) | `scripts/build-iio-sensor-proxy.sh` | Built with the `claim-before-driver` patch to expose SLPI sensors via `libssc` |
+| `tb9707f-als` | `scripts/build-als.sh` | C daemon for ambient light automatic brightness |
+
+To prevent distro upgrades from overwriting locally built binaries, package them as `<name>-tb9707f` `.deb` archives under `build/deb/` via `scripts/mkdeb.sh NAME VERSION SRCDIR [STOCK] [DEPENDS]`.
+
+## Install & Enable
 
 ```sh
-sh install.sh                      # into /
-DESTDIR=/mnt/root sh install.sh    # into a mounted rootfs
+sh install.sh                      # install into /
+DESTDIR=/mnt/root sh install.sh    # install into a mounted target rootfs
 ```
 
-Enable after install:
+Enable the service units in the target system:
 
 ```sh
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
-systemctl enable hexagonrpcd-sdsp.service iio-sensor-proxy.service
+systemctl enable tb9707f-fastrpc.service hexagonrpcd-sdsp.service iio-sensor-proxy.service
 systemctl enable tb9707f-als.service tb9707f-audio.service tb9707f-jack.service
-systemctl enable tb9707f-usb3-retrain.service
 ```
 
-`install.sh` does not call a package manager.
-
-## Building the 26.04 LTS image
-
-Base is Ubuntu 26.04 LTS (resolute, arm64); package sets are layered for mmdebstrap:
-
-```
-lists/base.seed          # shared base (DE-agnostic; apt + systemd-timesyncd)
-profiles/gnome.seed      # GNOME overlay
-profiles/gamescope.seed  # gamescope overlay (needs multiverse)
-```
+## Building the Ubuntu 26.04 Root Filesystem
 
 ```sh
-sudo sh scripts/build-image.sh base        # base only
-sudo sh scripts/build-image.sh gnome       # base + GNOME
-sudo sh scripts/build-image.sh gamescope   # base + gamescope
+sudo sh scripts/build-image.sh base       # minimal base (lists/base.seed)
+sudo sh scripts/build-image.sh gnome      # GNOME desktop (+ profiles/gnome.seed)
+sudo sh scripts/build-image.sh gamescope  # gamescope overlay (+ profiles/gamescope.seed, needs multiverse)
 ```
 
-The script runs `install.sh` in the image, enables the units and installs `build/deb/*.deb`. Measured closure is roughly 332 / 621 / 156 packages for base / gnome / gamescope. resolute gotchas: minbase has no `apt`; `chrony` Conflicts `systemd-timesyncd` (base uses the latter); gamescope is in multiverse.
+The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enables the units above, and installs any `.deb` packages present in `build/deb/`.
 
-## Packaging our debs
+## Systemd Units & Constraints
 
-`hexagonrpcd`, `qbootctl`, `iio-sensor-proxy`, `tb9707f-als` are built by `scripts/build-*.sh` and wrapped by `scripts/mkdeb.sh` under a **model-suffixed** name (`<name>-tb9707f`) with `Conflicts/Replaces/Provides` against the distro package, so a distro upgrade never overwrites our binary. Output: `build/deb/`. Afterwards `apt-mark hold <name>-tb9707f`.
-
-## Runtime packages
-
-```
-alsa-ucm-conf >= 1.2.10      pipewire 1.0.5      wireplumber 0.4.17
-libspa-0.2-bluetooth         iio-sensor-proxy (built here)   gnome-shell (extension host)
-```
-
-## Audio
-
-```
-q6asm -> ADSP ASM -> MultiMedia1 -> +-- RX_CODEC_DMA_RX_0 -> SoundWire -> WCD9385 -> 3.5 mm
-                                    +-- PRIMARY_MI2S_RX   -> 2x CS35L45  -> speakers
-```
-
-- One backend at a time; `tb9707f-jack.service` owns both FE routes, UCM leaves them alone.
-- Jack state has no sysfs node; read `EV_SW` from evdev.
-- UCM order: no jack `verb -> Mic -> Speaker`; jack `verb -> Mic -> Speaker -> disdev Speaker -> Headphone`.
-
-## Sensors
-
-`fastrpc -> /dev/fastrpc-sdsp -> hexagonrpcd -> QRTR 400 -> libssc -> iio-sensor-proxy`.
-
-Firmware data (`kona_*.json`, `sns_reg_config`, `acdbdata`) is read from a `vendor.img` supplied by the builder (`VENDOR_IMG`); not redistributed here.
-`vendor` sits inside the `super` partition; back it up from recovery first.
-
-## Services
-
-| Unit | Order | Note |
+| Unit | Ordering | Purpose |
 |---|---|---|
-| `tb9707f-ids.service` | early | stable machine IDs from `machine-id` + `persist` |
-| `hexagonrpcd-sdsp.service` | after `graphical.target` | DSP round trip must not block the first modeset |
-| `iio-sensor-proxy.service` | after `hexagonrpcd-sdsp` | SSC backend |
-| `tb9707f-audio.service` | after `graphical.target` | module load + UCM setup |
-| `tb9707f-jack.service` | after audio | jack routing |
-| `tb9707f-usb3-retrain.service` | boot | USB3 retrain workaround |
-| `tb9707f-logrotate.timer` | boot | log rotation |
+| `tb9707f-ids.service` | Early boot | Derives stable Bluetooth and Wi-Fi addresses from `persist` or `machine-id` |
+| `tb9707f-boot-successful.service` | `multi-user.target` | Marks the active A/B slot boot-successful via `qbootctl` |
+| `tb9707f-fastrpc.service` | After `graphical.target` | Loads `fastrpc` and prepares `/dev/fastrpc-sdsp` |
+| `hexagonrpcd-sdsp.service` | After `graphical.target` | SLPI FastRPC daemon |
+| `iio-sensor-proxy.service` | After `hexagonrpcd-sdsp` | Exposes SSC sensors over D-Bus |
+| `tb9707f-als.service` | After `iio-sensor-proxy` | Ambient light automatic brightness |
+| `tb9707f-audio.service` | After `graphical.target` | Loads audio modules and applies the ALSA UCM2 profile |
+| `tb9707f-jack.service` | After `tb9707f-audio` | Watches headphone jack `EV_SW` events and switches mutually exclusively between the 3.5 mm jack and speakers |
 
-Leaf devices are not listed in `modules-load.d`; udev binds them by modalias.
+### Known Conflicts & Notes
 
-## Upstream sources
+- **Distro `hexagonrpcd.service`**: The stock Debian/Ubuntu unit lacks device-specific arguments and exits with an error on this board; `install.sh` masks it to `/dev/null` in favor of `hexagonrpcd-sdsp.service`.
+- **Ordered after `graphical.target`**: `fastrpc` / `hexagonrpcd-sdsp` and audio setup are deliberately deferred until display bring-up finishes so early synchronous probes do not stall the first modeset.
+- **Audio format constraints**: SM8250 ADSP rejects 32 valid-bit streams; `51-y700-format.conf` pins playback to `S24LE` and dual-mic capture to `S16LE`, while `99-y700-rates.conf` enables `44.1 / 48 / 88.2 / 96 kHz` switching (verified on Ubuntu 26.04 with `pipewire 1.6.2`, `wireplumber 0.5.13`, `alsa-ucm-conf 1.2.15`).
+- **GNOME ambient brightness conflict**: `platform/dconf/` disables GNOME's built-in ambient brightness control by default so it does not fight `tb9707f-als`.
 
-| Component | Source | Pin |
+## Upstream Components
+
+| Component | Source | Pinned Revision |
 |---|---|---|
-| layout (`install.sh`, `platform/`) | `tb323fu-linux` | — |
-| hexagonrpcd | [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) | 0.5.0 |
-| hexagonrpc patches | `MaSieS4Fun/SteamOS-ARM-SM8550` | `3548c401e6d2193a8a9ba7ef08add7074ea53f9e` |
-| qbootctl | [linux-msm/qbootctl](https://github.com/linux-msm/qbootctl) | `39a6e6daaf029fb0a083777679a15ea2c18f72de` |
-| iio-sensor-proxy / libssc | upstream tarballs + local patches | see `platform/sources/` |
+| Layout & installer pattern | [tb323fu-linux](https://github.com/joonhoekim/tb323fu-linux) | — |
+| `hexagonrpcd` | [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) | `0.5.0` |
+| `hexagonrpc` patch | `MaSieS4Fun/SteamOS-ARM-SM8550` | `3548c401e6d2193a8a9ba7ef08add7074ea53f9e` |
+| `qbootctl` | [linux-msm/qbootctl](https://github.com/linux-msm/qbootctl) | `39a6e6daaf029fb0a083777679a15ea2c18f72de` |
+| `iio-sensor-proxy` / `libssc` | Upstream + local patches | See `platform/sources/` |
 
 ## Disclaimer
 
-- Unofficial project. Not affiliated with or endorsed by Lenovo or Qualcomm.
-- Modifying system partitions voids the warranty and can leave the device unbootable or lose data.
-- Provided as is, without warranty of any kind. Use at your own risk.
-- This repository contains no device firmware; back up and extract `vendor.img` from your own device.
-- Prerequisite: an unlocked bootloader (unlocking wipes the device, may void the warranty, and needs an unlock file requested from the vendor's service). Do not flash a locked device.
-
-## Acknowledgements
-
-- Cirrus Logic CS35L45 driver maintainers
-- `linux-msm` (qbootctl, hexagonrpc)
-- The iio-sensor-proxy and libssc authors
-- [tb323fu-linux](https://github.com/joonhoekim/tb323fu-linux): layout and installer structure
+- Unofficial community port; not affiliated with or endorsed by Lenovo or Qualcomm.
+- Modifying or flashing system partitions may void the warranty and can cause boot failure or data loss; provided as is at your own risk.
+- No proprietary vendor firmware is included in this repository; extract required files from your own device.
 
 ## License
 
-Project code GPL-2.0-or-later; bundled upstream components keep their own licences. See `LICENSE.md`.
+Project scripts and code are licensed under GPL-2.0-or-later; bundled upstream sources remain under their original licenses. See [LICENSE.md](LICENSE.md).

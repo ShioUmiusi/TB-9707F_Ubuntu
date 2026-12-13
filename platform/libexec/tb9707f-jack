@@ -48,7 +48,7 @@ CARD = "TB9707F"
 # headphone route (RX_CODEC_DMA_RX_0) connected while nothing is plugged in
 # gives the DSP a backend that never consumes: the AFE ring stops draining and
 # the whole MultiMedia1 session stalls, so the speakers go silent too, with
-# hw_ptr frozen two periods in (the signature from history.md 9.170).
+# hw_ptr frozen two periods in.
 HP_MIXER = "RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia1"
 SPK_MIXER = "PRI_MI2S_RX Audio Mixer MultiMedia1"
 SPK_AMPS = ["SPK1 AMP Enable Switch", "SPK2 AMP Enable Switch"]

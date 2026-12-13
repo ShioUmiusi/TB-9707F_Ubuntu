@@ -35,7 +35,7 @@ DESTDIR="$out" sh "$here/install.sh"
 chroot "$out" /bin/bash -lc 'systemctl enable \
   tb9707f-ids.service tb9707f-boot-successful.service \
   hexagonrpcd-sdsp.service iio-sensor-proxy.service tb9707f-als.service \
-  tb9707f-audio.service tb9707f-jack.service tb9707f-usb3-retrain.service' || \
+  tb9707f-audio.service tb9707f-jack.service' || \
   echo "warning: enable units after first boot"
 # Drop our model-suffixed debs in and install them if the build scripts ran.
 if ls "$here/build/deb"/*.deb >/dev/null 2>&1; then

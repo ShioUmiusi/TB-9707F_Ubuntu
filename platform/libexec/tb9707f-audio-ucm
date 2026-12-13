@@ -47,7 +47,6 @@ fi
 # runs its EnableSequence -- no PCM is opened -- so this costs nothing until
 # something actually plays or records. Without the Headphone device the RX
 # macro muxes stay at ZERO, DAPM cannot connect the AIF to the output stage,
-# and the first aplay dies with pcm_write: Input/output error. history.md
-# §9.178.
+# and the first aplay dies with pcm_write: Input/output error.
 printf 'set _verb HiFi\nset _enadev Mic\nset _enadev Headphone\n' |
 	alsaucm -c "hw:${idx}" -b - >/dev/null

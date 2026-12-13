@@ -18,8 +18,8 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-sensors
 After=graphical.target
 Wants=graphical.target
 # fastrpc has to be loaded before this unit can open /dev/fastrpc-sdsp, and it
-# must not be loaded before the display is up (the kernel repo docs
-# §9.141). tb9707f-fastrpc.service loads it after graphical.target; this unit
+# must not be loaded before the display is up. tb9707f-fastrpc.service loads it
+# after graphical.target; this unit
 # only wires the ordering. A modprobe in this unit's own ExecStartPre would be
 # denied by ProtectKernelModules=yes below, silently.
 After=tb9707f-fastrpc.service

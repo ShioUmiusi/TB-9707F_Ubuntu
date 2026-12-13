@@ -5,7 +5,7 @@
 # sits on a glink child node that no modalias matches, and everything above it
 # (q6afe/q6asm/q6adm -> rx/tx/va macros -> soundwire -> machine driver) hangs
 # off that bus, so the whole audio tree stays unloaded until someone runs
-# modprobe by hand. Verified 2026-11-14 on the device: after boot `lsmod |
+# modprobe by hand. When built as modules, after boot `lsmod |
 # grep -c apr` was 0 even though CONFIG_QCOM_APR=m and apr.ko is installed.
 #
 # Order matters and is not alphabetical:
@@ -29,7 +29,7 @@ set -eu
 # loads them, so the card's probe used to fail with "CS35L45 Playback: codec
 # dai not found" and drop the DAI link.  This script still runs after
 # graphical.target, so their probe (i2c traffic + a 37 KB firmware download)
-# cannot delay the panel's first modeset.  history.md §9.141, §9.211.
+# cannot delay the panel's first modeset.
 MODULES="
 pinctrl-sm8250-lpass-lpi
 pdr_interface

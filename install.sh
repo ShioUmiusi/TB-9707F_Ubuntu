@@ -71,6 +71,7 @@ done
 # APR/Q6 audio chain after graphical.target; its unit lives in
 # platform/systemd/system and is picked up by the loop above.
 for h in "$here"/platform/libexec/*; do
+	[ -f "$h" ] || continue
 	put 755 "platform/libexec/$(basename "$h")" "$libexec/$(basename "$h")"
 done
 
@@ -95,7 +96,7 @@ command -v dconf >/dev/null 2>&1 && dconf update || true
 
 # modprobe.d / modules-load.d
 #
-# 2026-11-25: 自制 modprobe 黑名单已全量排干并移除(00-y700.conf 删除; records/rootfs/28); 仅留 y700-touch.conf. modules-load.d/y700.conf holds providers
+# modprobe.d holds y700-touch.conf; modules-load.d/y700.conf holds providers
 # only -- leaf devices are left to udev, because a leaf probe inside
 # systemd-modules-load serialises the boot and breaks the display.
 for f in "$here"/platform/modprobe.d/*.conf; do
@@ -146,8 +147,9 @@ fi
 IIO_BUILD=${IIO_BUILD:-$here/build/iio-sensor-proxy}
 if [ -f "$IIO_BUILD/usr/libexec/iio-sensor-proxy" ]; then
 	put 755 "$IIO_BUILD/usr/libexec/iio-sensor-proxy" "$PREFIX/libexec/iio-sensor-proxy"
-	[ -f "$IIO_BUILD/usr/bin/iio-sensor-proxy" ] && \
+	if [ -f "$IIO_BUILD/usr/bin/iio-sensor-proxy" ]; then
 		put 755 "$IIO_BUILD/usr/bin/iio-sensor-proxy" "$PREFIX/bin/iio-sensor-proxy"
+	fi
 else
 	echo "install.sh: warning: $IIO_BUILD not built, iio-sensor-proxy missing" >&2
 	echo "install.sh:          sensors stay invisible to GNOME/gsd-power" >&2
@@ -181,13 +183,19 @@ put 644 platform/journald/99-tb9707f-size.conf \
 # second file listing the same paths (logrotate then refuses to run).
 put 644 platform/logrotate/rsyslog "$SYSCONFDIR/logrotate.d/rsyslog"
 
-# WirePlumber rule: ask for 24-bit samples on the Analogue sink.  PipeWire
-# defaults to S32LE, and the DSP refuses a 32 valid-bit stream (AFE port
-# start fails, PCM hangs).  See the rule file itself.
-for f in "$here"/platform/wireplumber/main.lua.d/*.lua; do
+# PipeWire & WirePlumber 0.5 (SPA-JSON) audio rules:
+# - Allow 44.1 / 48 / 88.2 / 96 kHz sample rates in PipeWire.
+# - Pin playback to S24LE (ADSP rejects 32 valid-bit streams) and capture to
+#   S16LE (matching WCD9385 TX PDM capture).
+for f in "$here"/platform/etc/pipewire/pipewire.conf.d/*.conf; do
 	[ -e "$f" ] || continue
-	put 644 "platform/wireplumber/main.lua.d/$(basename "$f")" \
-		"$SYSCONFDIR/wireplumber/main.lua.d/$(basename "$f")"
+	put 644 "platform/etc/pipewire/pipewire.conf.d/$(basename "$f")" \
+		"$SYSCONFDIR/pipewire/pipewire.conf.d/$(basename "$f")"
+done
+for f in "$here"/platform/etc/wireplumber/wireplumber.conf.d/*.conf; do
+	[ -e "$f" ] || continue
+	put 644 "platform/etc/wireplumber/wireplumber.conf.d/$(basename "$f")" \
+		"$SYSCONFDIR/wireplumber/wireplumber.conf.d/$(basename "$f")"
 done
 
 # Chromium Wayland + SM8250 qcom-iris V4L2 hardware video decode flags.
@@ -250,7 +258,6 @@ Enable the services (in the target system):
   # Mutes the speakers while something is plugged into the jack; both
   # outputs share one front end, so the DSP feeds them at the same time.
   systemctl enable tb9707f-jack.service
-  systemctl enable tb9707f-usb3-retrain.service
 
 hexagonrpcd-sdsp is ordered after graphical.target on purpose: a DSP round trip inside the early synchronous boot costs the panel its first modeset.
 EOF
