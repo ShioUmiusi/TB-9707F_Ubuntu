@@ -54,7 +54,6 @@ snd-soc-wcd938x-sdw
 snd-soc-wcd938x
 snd-soc-qcom-common
 snd-soc-qcom-sdw
-snd-soc-qcom-offload-utils
 cs_dsp
 snd-soc-wm-adsp
 snd-soc-cs35l45
