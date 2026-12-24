@@ -1,0 +1,12 @@
+--- a/libcamera-utils.cpp
++++ b/libcamera-utils.cpp
+@@ -937,1 +937,5 @@
+-	for (auto &req : impl->requestPool) {
++	/* A graph pause keeps the negotiated pool. Do not overwrite a frame
++	 * until the consumer returns its buffer through SPA. */
++	for (auto &req : impl->requestPool) {
++		if (SPA_FLAG_IS_SET(port->buffers[req->cookie()].flags, BUFFER_FLAG_OUTSTANDING))
++			continue;
+@@ -1001,2 +1004,0 @@
+-	for (uint32_t i = 0; i < port->n_buffers; ++i)
+-		SPA_FLAG_CLEAR(port->buffers[i].flags, BUFFER_FLAG_OUTSTANDING);

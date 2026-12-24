@@ -38,6 +38,15 @@ for u in "$here"/platform/systemd/system/*.service; do
 	put 644 "platform/systemd/system/$(basename "$u")" \
 		"$PREFIX/lib/systemd/system/$(basename "$u")"
 done
+for d in "$here"/platform/systemd/system/*.service.d; do
+	[ -d "$d" ] || continue
+	dname=$(basename "$d")
+	for f in "$d"/*.conf; do
+		[ -e "$f" ] || continue
+		put 644 "platform/systemd/system/$dname/$(basename "$f")" \
+			"$PREFIX/lib/systemd/system/$dname/$(basename "$f")"
+	done
+done
 
 # udev and D-Bus policy
 #
@@ -211,6 +220,17 @@ put 644 platform/alsa-ucm2/Lenovo/tb9707f/HiFi.conf \
 put 644 platform/alsa-ucm2/conf.d/sm8250/sm8250.conf \
 	"$PREFIX/share/alsa/ucm2/conf.d/sm8250/sm8250.conf"
 
+# Skip alsactl restore on the TB-9707F card (UCM2 owns its mixer state) while
+# preserving restore for external USB/HDMI cards.
+for base_rule in "$DESTDIR$PREFIX/lib/udev/rules.d/90-alsa-restore.rules" "$DESTDIR/lib/udev/rules.d/90-alsa-restore.rules"; do
+	if [ -f "$base_rule" ]; then
+		install -d -m 755 "$DESTDIR$SYSCONFDIR/udev/rules.d"
+		sh "$here/platform/libexec/render-restore-rule" "$base_rule" > "$DESTDIR$SYSCONFDIR/udev/rules.d/90-alsa-restore.rules"
+		chmod 644 "$DESTDIR$SYSCONFDIR/udev/rules.d/90-alsa-restore.rules"
+		break
+	fi
+done
+
 # qbootctl. Comes from build/qbootctl, which scripts/build-qbootctl.sh
 # produces. It marks the running A/B slot boot-successful so ABL stops charging
 # one of seven boot attempts per reboot and dropping the tablet into fastboot.
@@ -255,9 +275,6 @@ Enable the services (in the target system):
   # org.gnome.settings-daemon.plugins.power ambient-enabled false
   systemctl enable tb9707f-als.service
   systemctl enable tb9707f-audio.service
-  # Mutes the speakers while something is plugged into the jack; both
-  # outputs share one front end, so the DSP feeds them at the same time.
-  systemctl enable tb9707f-jack.service
 
 hexagonrpcd-sdsp is ordered after graphical.target on purpose: a DSP round trip inside the early synchronous boot costs the panel its first modeset.
 EOF

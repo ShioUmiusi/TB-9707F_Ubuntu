@@ -1,0 +1,23 @@
+--- a/libcamera-utils.cpp
++++ b/libcamera-utils.cpp
+@@ -685,9 +685,11 @@
+-	if (spa_ringbuffer_get_read_index(&port->ring, &index) < 1) {
+-		spa_log_error(impl->log, "nothing is queued");
+-		return;
+-	}
+-	buffer_id = port->ring_ids[index & MASK_BUFFERS];
+-	spa_ringbuffer_read_update(&port->ring, index + 1);
+-
+-	b = &port->buffers[buffer_id];
+-	spa_list_append(&port->queue, &b->link);
++	/* eventfd coalesces notifications. Retain every completed buffer. */
++	for (uint64_t n = 0; n < cnt; ++n) {
++		if (spa_ringbuffer_get_read_index(&port->ring, &index) < 1)
++			break;
++		buffer_id = port->ring_ids[index & MASK_BUFFERS];
++		spa_ringbuffer_read_update(&port->ring, index + 1);
++		b = &port->buffers[buffer_id];
++		spa_list_append(&port->queue, &b->link);
++	}
++	if (spa_list_is_empty(&port->queue))
++		return;

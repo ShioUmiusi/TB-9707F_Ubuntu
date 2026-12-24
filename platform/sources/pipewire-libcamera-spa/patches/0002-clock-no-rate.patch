@@ -1,0 +1,11 @@
+--- a/libcamera-source.cpp
++++ b/libcamera-source.cpp
+@@ -371,1 +371,7 @@
+-		impl->clock = (struct spa_io_clock*)data;
++		impl->clock = (struct spa_io_clock*)data;
++		/* 1.6 stream.c converts variable-rate capture timestamps to ns. */
++#ifndef SPA_IO_CLOCK_FLAG_NO_RATE
++#define SPA_IO_CLOCK_FLAG_NO_RATE (1u << 3)
++#endif
++		if (impl->clock)
++			SPA_FLAG_SET(impl->clock->flags, SPA_IO_CLOCK_FLAG_NO_RATE);

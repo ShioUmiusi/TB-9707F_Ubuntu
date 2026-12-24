@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+rule=/usr/lib/udev/rules.d/90-alsa-restore.rules
+test ! -e /etc/alsa/state-daemon.conf || exit 1
+grep -qx 'LABEL="alsa_restore_end"' "$rule"
+printf '%s\n' 'SUBSYSTEM=="sound", KERNEL=="controlC*", ATTR{device/id}=="TB9707F", GOTO="alsa_restore_end"'
+cat "$rule"

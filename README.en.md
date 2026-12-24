@@ -52,7 +52,7 @@ Enable the service units in the target system:
 ```sh
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
 systemctl enable tb9707f-fastrpc.service hexagonrpcd-sdsp.service iio-sensor-proxy.service
-systemctl enable tb9707f-als.service tb9707f-audio.service tb9707f-jack.service
+systemctl enable tb9707f-als.service tb9707f-audio.service
 ```
 
 ## Building the Ubuntu 26.04 Root Filesystem
@@ -65,6 +65,8 @@ sudo sh scripts/build-image.sh gamescope  # gamescope overlay (+ profiles/gamesc
 
 The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enables the units above, and installs any `.deb` packages present in `build/deb/`.
 
+**Camera preview orientation** was verified in all four positions with both built-in cameras on the TB-9707F. Follow the [build and rollback guide](platform/sources/snapshot/README.md) to prepare the package with `bash scripts/build-snapshot.sh`. Only the `gnome` profile uses the optional package in `build/snapshot/` and checks the installed version. Camera drivers and the libcamera stack are separate prerequisites.
+
 ## Systemd Units & Constraints
 
 | Unit | Ordering | Purpose |
@@ -76,13 +78,14 @@ The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enabl
 | `iio-sensor-proxy.service` | After `hexagonrpcd-sdsp` | Exposes SSC sensors over D-Bus |
 | `tb9707f-als.service` | After `iio-sensor-proxy` | Ambient light automatic brightness |
 | `tb9707f-audio.service` | After `graphical.target` | Loads audio modules and applies the ALSA UCM2 profile |
-| `tb9707f-jack.service` | After `tb9707f-audio` | Watches headphone jack `EV_SW` events and switches mutually exclusively between the 3.5 mm jack and speakers |
+
+For full userspace architecture, audio/sensor/camera ownership, and bring-up notes, see [docs/bringup.md](docs/bringup.md).
 
 ### Known Conflicts & Notes
 
 - **Distro `hexagonrpcd.service`**: The stock Debian/Ubuntu unit lacks device-specific arguments and exits with an error on this board; `install.sh` masks it to `/dev/null` in favor of `hexagonrpcd-sdsp.service`.
 - **Ordered after `graphical.target`**: `fastrpc` / `hexagonrpcd-sdsp` and audio setup are deliberately deferred until display bring-up finishes so early synchronous probes do not stall the first modeset.
-- **Audio format constraints**: SM8250 ADSP rejects 32 valid-bit streams; `51-y700-format.conf` pins playback to `S24LE` and dual-mic capture to `S16LE`, while `99-y700-rates.conf` enables `44.1 / 48 / 88.2 / 96 kHz` switching (verified on Ubuntu 26.04 with `pipewire 1.6.2`, `wireplumber 0.5.13`, `alsa-ucm-conf 1.2.15`).
+- **Audio routing & format constraints**: 3.5 mm headphone and dual-speaker switching is handled natively by dual-PCM UCM2 (`HiFi.conf`) and WirePlumber via the `Headphone Jack` control; `alsa-restore.service.d/10-ucm.conf` and `90-alsa-restore.rules` skip the on-board `TB9707F` card so `alsactl` does not clobber UCM state while preserving external cards. SM8250 ADSP rejects 32 valid-bit streams; `51-y700-format.conf` pins playback to `S24LE` and dual-mic capture to `S16LE`, while `99-y700-rates.conf` enables `44.1 / 48 / 88.2 / 96 kHz` switching (verified on Ubuntu 26.04 with `pipewire 1.6.2`, `wireplumber 0.5.13`, `alsa-ucm-conf 1.2.15`).
 - **GNOME ambient brightness conflict**: `platform/dconf/` disables GNOME's built-in ambient brightness control by default so it does not fight `tb9707f-als`.
 
 ## Upstream Components
@@ -93,7 +96,10 @@ The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enabl
 | `hexagonrpcd` | [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) | `0.5.0` |
 | `hexagonrpc` patch | `MaSieS4Fun/SteamOS-ARM-SM8550` | `3548c401e6d2193a8a9ba7ef08add7074ea53f9e` |
 | `qbootctl` | [linux-msm/qbootctl](https://github.com/linux-msm/qbootctl) | `39a6e6daaf029fb0a083777679a15ea2c18f72de` |
-| `iio-sensor-proxy` / `libssc` | Upstream + local patches | See `platform/sources/` |
+| `iio-sensor-proxy` / `libssc` | Upstream + local patches (`!418` `6f2b37f621`, early-claim fix, 180° mount matrix) | `3.9` (see `platform/sources/`) |
+| `libcamera` | [libcamera](https://git.libcamera.org/libcamera/libcamera.git) + S5K4H7 patch & SoftISP tuning (`platform/sources/libcamera/`) | `v0.8.0` (`df8e348`) |
+| `libspa-0.2-libcamera` | PipeWire `spa/plugins/libcamera` (`libcamera 0.8` ABI rebuild + 6 streaming/color/buffer patches, see `platform/sources/pipewire-libcamera-spa/`) | `1.6.2` |
+| `snapshot` (GNOME Snapshot) | Upstream + local preview orientation patch (`scripts/build-snapshot.sh`) | `50.0` (`79cc14698813`) |
 
 ## Disclaimer
 

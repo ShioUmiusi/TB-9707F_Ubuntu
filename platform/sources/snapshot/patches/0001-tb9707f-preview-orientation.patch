@@ -1,0 +1,315 @@
+diff --git a/aperture/src/viewfinder.rs b/aperture/src/viewfinder.rs
+index 0cdc0f5..4605926 100644
+--- a/aperture/src/viewfinder.rs
++++ b/aperture/src/viewfinder.rs
+@@ -27,6 +27,10 @@ enum StateChangeState {
+     NotDone,
+ }
+ 
++#[path = "preview_orientation.rs"]
++mod preview_orientation;
++use preview_orientation::Lens;
++
+ mod imp {
+     use std::cell::Cell;
+     use std::cell::OnceCell;
+@@ -72,6 +76,10 @@ mod imp {
+ 
+         pub picture: gtk::Picture,
+         pub offload: gtk::GraphicsOffload,
++        pub(super) display_config: OnceCell<gio::DBusProxy>,
++        pub(super) lens: Cell<Option<Lens>>,
++        pub(super) panel: Cell<Option<u32>>,
++        pub(super) generation: Cell<u64>,
+     }
+ 
+     impl Viewfinder {
+@@ -334,6 +342,7 @@ mod imp {
+             self.picture.set_hexpand(true);
+             self.picture.set_vexpand(true);
+             self.picture.set_paintable(Some(&paintable));
++            obj.watch_panel();
+ 
+             self.offload.set_child(Some(&self.picture));
+             self.offload.set_parent(&*obj);
+@@ -1216,8 +1225,18 @@ impl Viewfinder {
+             capsfilter.set_property("caps", &caps);
+         }
+ 
+-        let is_front_camera = !matches!(camera.location(), crate::CameraLocation::Back);
+-        imp.is_front_camera.set(is_front_camera);
++        let properties = camera.properties();
++        let lens = properties
++            .get("object.path")
++            .and_then(|v| v.get::<&str>().ok())
++            .and_then(Lens::identify);
++        imp.lens.set(lens);
++        imp.is_front_camera.set(match lens {
++            Some(Lens::Back) => false,
++            Some(Lens::Front) => true,
++            None => !matches!(camera.location(), crate::CameraLocation::Back),
++        });
++        self.apply_orientation();
+ 
+         Ok(())
+     }
+diff --git a/aperture/src/preview_orientation.rs b/aperture/src/preview_orientation.rs
+new file mode 100755
+index 0000000..dbca9f8
+--- /dev/null
++++ b/aperture/src/preview_orientation.rs
+@@ -0,0 +1,254 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++use super::Viewfinder;
++use gtk::{gio, glib, prelude::*, subclass::prelude::*};
++
++const DISPLAY: &str = "org.gnome.Mutter.DisplayConfig";
++const PATH: &str = "/org/gnome/Mutter/DisplayConfig";
++const BACK: &str = "libcamera:/base/soc/cci@ac50000/i2c-bus@1/camera@36";
++const FRONT: &str = "libcamera:/base/soc/cci@ac4f000/i2c-bus@1/camera@10";
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum Lens {
++    Back,
++    Front,
++}
++
++impl Lens {
++    pub(super) fn identify(path: &str) -> Option<Self> {
++        match path {
++            BACK => Some(Self::Back),
++            FRONT => Some(Self::Front),
++            _ => None,
++        }
++    }
++
++    // DSI-1 portrait is transform 1 (panel right side up). The front
++    // optical axis faces the opposite way. Mirror only after orientation.
++    fn rotation(self, transform: u32) -> &'static str {
++        let delta = (transform + 3) % 4;
++        let turns = match self {
++            Self::Back => (1 + delta) % 4,
++            Self::Front => (3 + 4 - delta) % 4,
++        };
++        ["rotate0", "rotate90", "rotate180", "rotate270"][turns as usize]
++    }
++}
++
++fn panel(state: &glib::Variant) -> Option<u32> {
++    let logical = state.try_child_value(2)?;
++    for i in 0..logical.n_children() {
++        let entry = logical.child_value(i);
++        let connectors = entry.try_child_value(5)?;
++        for j in 0..connectors.n_children() {
++            let connector = connectors.child_value(j).try_child_value(0)?;
++            if connector.str() == Some("DSI-1") {
++                return entry.try_child_value(3)?.get::<u32>().filter(|t| *t < 4);
++            }
++        }
++    }
++    None
++}
++
++impl Viewfinder {
++    pub(super) fn apply_orientation(&self) {
++        let imp = self.imp();
++        let Some(paintable) = imp.picture.paintable() else {
++            return;
++        };
++        let Some(spec) = paintable.find_property("orientation") else {
++            return;
++        };
++        let nick = match (imp.lens.get(), imp.panel.get()) {
++            (Some(lens), Some(t)) => lens.rotation(t),
++            _ => "auto",
++        };
++        // Explicit orientation replaces the incoming tag on this paintable
++        // only. The sink also swaps the intrinsic dimensions for quarter turns.
++        if let Some(value) =
++            glib::EnumClass::with_type(spec.value_type()).and_then(|e| e.to_value_by_nick(nick))
++        {
++            paintable.set_property_from_value("orientation", &value);
++            self.queue_draw();
++            log::debug!(
++                "preview lens={:?} DSI-1={:?} orientation={nick}",
++                imp.lens.get(),
++                imp.panel.get()
++            );
++        }
++    }
++
++    fn read_panel(&self) {
++        let imp = self.imp();
++        let Some(proxy) = imp.display_config.get() else {
++            return;
++        };
++        let request = imp.generation.get().wrapping_add(1);
++        imp.generation.set(request);
++        let reply = proxy.call_future(
++            "GetCurrentState",
++            None,
++            gio::DBusCallFlags::NO_AUTO_START,
++            2000,
++        );
++        let weak = self.downgrade();
++        glib::spawn_future_local(async move {
++            let result = reply.await;
++            let Some(obj) = weak.upgrade() else { return };
++            let imp = obj.imp();
++            if request != imp.generation.get() {
++                return;
++            }
++            let current = result.as_ref().ok().and_then(panel);
++            if imp.panel.replace(current) != current {
++                obj.apply_orientation();
++            }
++        });
++    }
++
++    pub(super) fn watch_panel(&self) {
++        let weak = self.downgrade();
++        glib::spawn_future_local(async move {
++            let Ok(proxy) = gio::DBusProxy::for_bus_future(
++                gio::BusType::Session,
++                gio::DBusProxyFlags::DO_NOT_AUTO_START
++                    | gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES,
++                None,
++                DISPLAY,
++                PATH,
++                DISPLAY,
++            )
++            .await
++            else {
++                return;
++            };
++            let Some(obj) = weak.upgrade() else { return };
++            let owner = weak.clone();
++            proxy.connect_notify_local(Some("g-name-owner"), move |_, _| {
++                if let Some(obj) = owner.upgrade() {
++                    obj.read_panel();
++                }
++            });
++            proxy.connect_local("g-signal::MonitorsChanged", false, move |_| {
++                if let Some(obj) = weak.upgrade() {
++                    obj.read_panel();
++                }
++                None
++            });
++            if obj.imp().display_config.set(proxy).is_ok() {
++                obj.read_panel();
++            }
++        });
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn camera_scope_and_turns() {
++        assert_eq!(Lens::identify(BACK), Some(Lens::Back));
++        assert_eq!(Lens::identify(FRONT), Some(Lens::Front));
++        assert_eq!(Lens::identify("v4l2:/dev/video0"), None);
++        let sequence = [1, 2, 3, 0, 1];
++        assert_eq!(
++            sequence.map(|t| Lens::Back.rotation(t)),
++            ["rotate90", "rotate180", "rotate270", "rotate0", "rotate90"]
++        );
++        assert_eq!(
++            sequence.map(|t| Lens::Front.rotation(t)),
++            ["rotate270", "rotate180", "rotate90", "rotate0", "rotate270"]
++        );
++    }
++    #[test]
++    fn panel_selection() {
++        let state = |name: &str, t: u32| {
++            let row = |s: &str, n| {
++                (
++                    0i32,
++                    0i32,
++                    2.0f64,
++                    n,
++                    false,
++                    vec![(s.to_owned(), "x", "x", "x")],
++                    std::collections::HashMap::<String, glib::Variant>::new(),
++                )
++            };
++            (1u32, (), vec![row("DP-1", 0u32), row(name, t)]).to_variant()
++        };
++        assert_eq!(panel(&state("DSI-1", 2)), Some(2));
++        assert_eq!(panel(&state("DSI-1", 4)), None);
++        assert_eq!(panel(&state("HDMI-1", 2)), None);
++    }
++
++    // Run via dbus-run-session. Never claim a compositor name on the desktop.
++    #[test]
++    #[ignore = "requires isolated D-Bus and Wayland"]
++    fn live_paintable() {
++        assert_eq!(std::env::var("TB9707F_PRIVATE_TEST").as_deref(), Ok("1"));
++        crate::init("org.gnome.Snapshot.Test");
++        let view = Viewfinder::new();
++        let imp = view.imp();
++        let paint = imp.picture.paintable().unwrap();
++        let main = glib::MainLoop::new(None, false);
++        let end = main.clone();
++        let weak = view.downgrade();
++        let index = std::rc::Rc::new(std::cell::Cell::new(0usize));
++        let step = index.clone();
++        paint.connect_notify_local(Some("orientation"), move |paint, _| {
++            let obj = weak.upgrade().unwrap();
++            let field = paint.property_value("orientation");
++            let (_, value) = glib::EnumValue::from_value(&field).unwrap();
++            let i = step.get();
++            println!(
++                "step={i} panel={:?} gtk={}",
++                obj.imp().panel.get(),
++                value.nick()
++            );
++            let expected = [
++                "rotate90",
++                "rotate180",
++                "rotate270",
++                "rotate0",
++                "rotate90",
++                "rotate270",
++                "rotate180",
++                "rotate90",
++                "rotate0",
++                "rotate270",
++                "auto",
++            ];
++            if expected.get(i).copied() != Some(value.nick()) {
++                end.quit();
++                return;
++            }
++            step.set(i + 1);
++            if i == 10 {
++                end.quit();
++                return;
++            }
++            glib::idle_add_local_once(move || {
++                if i == 4 || i == 9 {
++                    obj.imp()
++                        .lens
++                        .set(if i == 4 { Some(Lens::Front) } else { None });
++                    obj.apply_orientation();
++                } else {
++                    let proxy = obj.imp().display_config.get().unwrap();
++                    proxy.call(
++                        "Next",
++                        None,
++                        gio::DBusCallFlags::NONE,
++                        1500,
++                        None::<&gio::Cancellable>,
++                        |_| {},
++                    );
++                }
++            });
++        });
++        imp.lens.set(Some(Lens::Back));
++        let timeout = main.clone();
++        glib::timeout_add_seconds_local_once(6, move || timeout.quit());
++        main.run();
++        assert_eq!(index.get(), 11);
++    }
++}

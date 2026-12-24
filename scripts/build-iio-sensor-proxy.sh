@@ -107,7 +107,7 @@ chroot "$chroot_dir" /bin/sh -ec "
 		echo \"  applying \$(basename \$p)\"
 		patch -p1 --forward --batch -i \"\$p\" >/dev/null
 	done
-	grep -q 'if (!driver_type_exists (data, driver_type)) {' src/iio-sensor-proxy.c || { echo 'claim-before-driver patch did not apply' >&2; exit 1; }
+	grep -q 'if (DEVICE_FOR_TYPE(driver_type) != NULL) {' src/iio-sensor-proxy.c || { echo 'claim-before-driver patch did not apply' >&2; exit 1; }
 	grep -q 'parse_mount_matrix ("-1,0,0;0,-1,0;0,0,1", &fixed)' src/drv-ssc-accel.c || { echo 'ssc-accel 180 mount matrix patch did not apply' >&2; exit 1; }
 	meson setup build --prefix=/usr --libexecdir=libexec \
 		-Dssc-support=enabled --buildtype=release >/dev/null
@@ -136,4 +136,4 @@ say "install with: sh install.sh   (or DESTDIR=... sh install.sh)"
 
 # --- deb packaging -----------------------------------------------------------
 MODEL_TAG=${MODEL_TAG:-tb9707f}
-sh "$here/scripts/mkdeb.sh" "iio-sensor-proxy-$MODEL_TAG" "${DEB_VERSION:-3.9-1${MODEL_TAG}1}" "$out" iio-sensor-proxy "libc6, libssc"
+sh "$here/scripts/mkdeb.sh" "iio-sensor-proxy-$MODEL_TAG" "${DEB_VERSION:-3.9-1${MODEL_TAG}2}" "$out" iio-sensor-proxy "libc6, libssc2 | libssc"

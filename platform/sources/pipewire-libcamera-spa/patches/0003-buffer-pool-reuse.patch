@@ -1,0 +1,160 @@
+--- a/libcamera-source.cpp
++++ b/libcamera-source.cpp
+@@ -50,1 +49,0 @@
+-#define BUFFER_FLAG_ALLOCATED	(1<<1)
+@@ -165,1 +163,0 @@
+-	std::deque<libcamera::Request *> pendingRequests;
+--- a/libcamera-utils.cpp
++++ b/libcamera-utils.cpp
+@@ -61,33 +61,17 @@
+-	struct buffer *b = &port->buffers[buffer_id];
+-	int res;
+-
+-	if (!SPA_FLAG_IS_SET(b->flags, BUFFER_FLAG_OUTSTANDING))
+-		return 0;
+-
+-	SPA_FLAG_CLEAR(b->flags, BUFFER_FLAG_OUTSTANDING);
+-
+-	if (buffer_id >= impl->requestPool.size()) {
+-		spa_log_warn(impl->log, "invalid buffer_id %u >= %zu",
+-				buffer_id, impl->requestPool.size());
+-		return -EINVAL;
+-	}
+-	Request *request = impl->requestPool[buffer_id].get();
+-	Stream *stream = port->streamConfig.stream();
+-	FrameBuffer *buffer = impl->allocator->buffers(stream)[buffer_id].get();
+-	if ((res = request->addBuffer(stream, buffer)) < 0) {
+-		spa_log_warn(impl->log, "can't add buffer %u for request: %s",
+-				buffer_id, spa_strerror(res));
+-		return -ENOMEM;
+-	}
+-	if (!impl->active) {
+-		impl->pendingRequests.push_back(request);
+-		return 0;
+-	} else {
+-		request->controls().merge(impl->ctrls);
+-		impl->ctrls.clear();
+-		if ((res = impl->camera->queueRequest(request)) < 0) {
+-			spa_log_warn(impl->log, "can't queue buffer %u: %s",
+-				buffer_id, spa_strerror(res));
+-			return res == -EACCES ? -EBUSY : res;
+-		}
+-	}
++	if (buffer_id >= port->n_buffers || buffer_id >= impl->requestPool.size())
++		return -EINVAL;
++	struct buffer *b = &port->buffers[buffer_id];
++	if (!SPA_FLAG_IS_SET(b->flags, BUFFER_FLAG_OUTSTANDING))
++		return 0;
++	SPA_FLAG_CLEAR(b->flags, BUFFER_FLAG_OUTSTANDING);
++	if (!impl->active)
++		return 0;
++
++	Request *request = impl->requestPool[buffer_id].get();
++	request->controls().merge(impl->ctrls);
++	impl->ctrls.clear();
++	int res = impl->camera->queueRequest(request);
++	if (res < 0) {
++		spa_log_warn(impl->log, "can't queue buffer %u: %s", buffer_id, spa_strerror(res));
++		return res == -EACCES ? -EBUSY : res;
++	}
+@@ -104,8 +88,18 @@
+-	for (unsigned int i = 0; i < count; i++) {
+-		std::unique_ptr<Request> request = impl->camera->createRequest(i);
+-		if (!request) {
+-			impl->requestPool.clear();
+-			return -ENOMEM;
+-		}
+-		impl->requestPool.push_back(std::move(request));
+-	}
++	Stream *stream = port->streamConfig.stream();
++	const auto &buffers = impl->allocator->buffers(stream);
++	if (buffers.size() != count) {
++		impl->allocator->free(stream);
++		return -EINVAL;
++	}
++	/* One fixed Request per FrameBuffer, reused across queue cycles. */
++	for (unsigned i = 0; i < count; ++i) {
++		auto request = impl->camera->createRequest(i);
++		int error = request ? request->addBuffer(stream, buffers[i].get()) : -ENOMEM;
++		if (error < 0) {
++			request.reset();
++			impl->requestPool.clear();
++			impl->allocator->free(stream);
++			return error;
++		}
++		impl->requestPool.push_back(std::move(request));
++	}
+@@ -117,1 +110,0 @@
+-	impl->pendingRequests.clear();
+@@ -136,4 +128,0 @@
+-		if (SPA_FLAG_IS_SET(b->flags, BUFFER_FLAG_OUTSTANDING)) {
+-			spa_log_debug(impl->log, "queueing outstanding buffer %p", b);
+-			spa_libcamera_buffer_recycle(impl, port, i);
+-		}
+@@ -144,3 +133,3 @@
+-		if (SPA_FLAG_IS_SET(b->flags, BUFFER_FLAG_ALLOCATED)) {
+-			close(d[0].fd);
+-		}
++		/* The allocator owns the plane fds. SPA only borrows them. */
++		for (uint32_t j = 0; j < b->outbuf->n_datas; ++j)
++			d[j].fd = -1;
+@@ -786,1 +775,1 @@
+-		b->flags = BUFFER_FLAG_OUTSTANDING;
++		b->flags = 0;
+@@ -816,1 +804,0 @@
+-				SPA_FLAG_SET(b->flags, BUFFER_FLAG_ALLOCATED);
+@@ -837,1 +824,0 @@
+-		spa_libcamera_buffer_recycle(impl, port, i);
+@@ -877,3 +864,1 @@
+-		request->reuse();
+-		SPA_FLAG_SET(b->flags, BUFFER_FLAG_OUTSTANDING);
+-		spa_libcamera_buffer_recycle(impl, port, b->id);
++		request->reuse(Request::ReuseBuffers);
+@@ -910,1 +895,1 @@
+-	request->reuse();
++	request->reuse(Request::ReuseBuffers);
+@@ -940,6 +924,0 @@
+-	for (Request *req : impl->pendingRequests) {
+-		if ((res = impl->camera->queueRequest(req)) < 0)
+-			goto error_stop;
+-	}
+-	impl->pendingRequests.clear();
+-
+@@ -956,3 +935,10 @@
+-	spa_loop_add_source(impl->data_loop, &impl->source);
+-
+-	impl->active = true;
++	for (auto &req : impl->requestPool) {
++		req->reuse(Request::ReuseBuffers);
++		if ((res = impl->camera->queueRequest(req.get())) < 0)
++			goto error_stop;
++	}
++	impl->active = true;
++	if ((res = spa_loop_add_source(impl->data_loop, &impl->source)) < 0) {
++		impl->active = false;
++		goto error_stop;
++	}
+@@ -963,1 +949,6 @@
+-	impl->camera->stop();
++	impl->camera->stop();
++	if (impl->source.fd >= 0) {
++		spa_system_close(impl->system, impl->source.fd);
++		impl->source.fd = -1;
++	}
++	spa_ringbuffer_init(&port->ring);
+@@ -987,5 +978,2 @@
+-	if (!impl->active) {
+-		for (std::unique_ptr<Request> &req : impl->requestPool)
+-			req->reuse();
+-		return 0;
+-	}
++	if (!impl->active)
++		return 0;
+@@ -995,1 +982,0 @@
+-	impl->pendingRequests.clear();
+@@ -1010,1 +997,4 @@
+-	spa_list_init(&port->queue);
++	spa_list_init(&port->queue);
++	spa_ringbuffer_init(&port->ring);
++	for (uint32_t i = 0; i < port->n_buffers; ++i)
++		SPA_FLAG_CLEAR(port->buffers[i].flags, BUFFER_FLAG_OUTSTANDING);

@@ -1,0 +1,3 @@
+# TB-9707F software ISP DMA heaps.
+SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="render", MODE="0660"
+SUBSYSTEM=="dma_heap", KERNEL=="default_cma_region", GROUP="render", MODE="0660"

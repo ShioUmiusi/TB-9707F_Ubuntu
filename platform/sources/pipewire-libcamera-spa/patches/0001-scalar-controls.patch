@@ -1,0 +1,13 @@
+--- a/libcamera-utils.cpp
++++ b/libcamera-utils.cpp
+@@ -501,6 +501,10 @@
+ 
+ 	ctrl_id = it->first;
+ 	ctrl_info = it->second;
++	/* SPA PropInfo below exposes only scalar controls. */
++	if (ctrl_id->isArray() || ctrl_info.min().isArray() ||
++	    ctrl_info.max().isArray() || ctrl_info.def().isArray())
++		goto next;
+ 
+ 	id = control_to_prop_id(impl, ctrl_id->id());
+ 

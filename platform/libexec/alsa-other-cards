@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+case ${1-} in restore|store) ;; *) exit 64 ;; esac
+rc=0
+for path in /sys/class/sound/card[0-9]*/id; do
+    [ -r "$path" ] || continue
+    IFS= read -r card < "$path" || continue
+    case $card in TB9707F|"") continue ;; esac
+    /usr/sbin/alsactl "$1" "$card" || rc=$?
+done
+exit "$rc"

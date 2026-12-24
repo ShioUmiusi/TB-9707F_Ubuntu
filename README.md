@@ -52,7 +52,7 @@ DESTDIR=/mnt/root sh install.sh    # 安装至已挂载的根文件系统
 ```sh
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
 systemctl enable tb9707f-fastrpc.service hexagonrpcd-sdsp.service iio-sensor-proxy.service
-systemctl enable tb9707f-als.service tb9707f-audio.service tb9707f-jack.service
+systemctl enable tb9707f-als.service tb9707f-audio.service
 ```
 
 ## 构建 Ubuntu 26.04 根文件系统
@@ -65,6 +65,8 @@ sudo sh scripts/build-image.sh gamescope  # gamescope 叠加层（+ profiles/gam
 
 脚本调用 `mmdebstrap` 构建 `resolute (arm64)` 镜像，自动执行 `install.sh`、启用上述服务单元，并安装 `build/deb/*.deb`（如存在）。
 
+**双摄预览方向**已在 TB-9707F 实机四向验收。按[构建与回退说明](platform/sources/snapshot/README.md)运行 `bash scripts/build-snapshot.sh` 后，`gnome` 配置会从 `build/snapshot/` 引入指定版本，校验安装结果。未提供包时沿用原配方。相机驱动和 libcamera 栈需单独准备。
+
 ## 服务单元与关键约束
 
 | 单元 | 启动时机 | 用途 |
@@ -76,13 +78,14 @@ sudo sh scripts/build-image.sh gamescope  # gamescope 叠加层（+ profiles/gam
 | `iio-sensor-proxy.service` | `hexagonrpcd-sdsp` 之后 | 通过 D-Bus 暴露 SSC 传感器 |
 | `tb9707f-als.service` | `iio-sensor-proxy` 之后 | 环境光自动亮度 |
 | `tb9707f-audio.service` | `graphical.target` 之后 | 加载音频模块并应用 ALSA UCM2 路由 |
-| `tb9707f-jack.service` | `tb9707f-audio` 之后 | 监听耳机插孔 `EV_SW` 事件，在 3.5 mm 耳机与双扬声器间互斥切换 |
+
+完整的用户态架构、音频/传感器/摄像头所有权与排障记录见 [docs/bringup.md](docs/bringup.md)。
 
 ### 已知冲突与说明
 
 - **发行版 `hexagonrpcd.service`**：Debian/Ubuntu 默认包自带的单元在本机缺少节点参数会报错退出，`install.sh` 会自动将其 mask 为 `/dev/null`，改用 `hexagonrpcd-sdsp.service`。
 - **延迟至 `graphical.target` 之后**：`fastrpc` / `hexagonrpcd-sdsp` 与音频初始化刻意排在显示就绪之后，避免早期同步加载阻塞首次 modeset。
-- **音频格式约束**：SM8250 ADSP 拒绝 32-bit 有效位宽流，`51-y700-format.conf` 固定播放为 `S24LE`、双麦录音为 `S16LE`；`99-y700-rates.conf` 开放 `44.1 / 48 / 88.2 / 96 kHz`（基于 Ubuntu 26.04 实测环境：`pipewire 1.6.2`、`wireplumber 0.5.13`、`alsa-ucm-conf 1.2.15`）。
+- **音频路由与格式约束**：3.5 mm 耳机与双扬声器由双 PCM UCM2（`HiFi.conf`）与 WirePlumber 按原生 `Headphone Jack` 控件自动切换，`alsa-restore.service.d/10-ucm.conf` 与 `90-alsa-restore.rules` 仅跳过板载 `TB9707F` 声卡以防覆盖 UCM 路由（保留外置声卡）。SM8250 ADSP 拒绝 32-bit 有效位宽流，`51-y700-format.conf` 固定播放为 `S24LE`、双麦录音为 `S16LE`；`99-y700-rates.conf` 开放 `44.1 / 48 / 88.2 / 96 kHz`（基于 Ubuntu 26.04 实测环境：`pipewire 1.6.2`、`wireplumber 0.5.13`、`alsa-ucm-conf 1.2.15`）。
 - **GNOME 自动亮度冲突**：`platform/dconf/` 默认关闭 GNOME 自带环境光调节，避免与 `tb9707f-als` 争抢背光控制。
 
 ## 上游组件
@@ -93,7 +96,10 @@ sudo sh scripts/build-image.sh gamescope  # gamescope 叠加层（+ profiles/gam
 | `hexagonrpcd` | [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) | `0.5.0` |
 | `hexagonrpc` 补丁 | `MaSieS4Fun/SteamOS-ARM-SM8550` | `3548c401e6d2193a8a9ba7ef08add7074ea53f9e` |
 | `qbootctl` | [linux-msm/qbootctl](https://github.com/linux-msm/qbootctl) | `39a6e6daaf029fb0a083777679a15ea2c18f72de` |
-| `iio-sensor-proxy` / `libssc` | 上游源码 + 本地补丁 | 见 `platform/sources/` |
+| `iio-sensor-proxy` / `libssc` | 上游源码 + 本地补丁（`!418` `6f2b37f621`、早到 Claim 与 180° 安装矩阵） | `3.9`（见 `platform/sources/`） |
+| `libcamera` | [libcamera](https://git.libcamera.org/libcamera/libcamera.git) + S5K4H7 补丁与 SoftISP 调优（`platform/sources/libcamera/`） | `v0.8.0`（`df8e348`） |
+| `libspa-0.2-libcamera` | PipeWire `spa/plugins/libcamera`（`libcamera 0.8` ABI 重编 + 6 份流/色彩/缓冲补丁，见 `platform/sources/pipewire-libcamera-spa/`） | `1.6.2` |
+| `snapshot`（GNOME Snapshot） | 上游源码 + 本地预览方向补丁（`scripts/build-snapshot.sh`） | `50.0`（`79cc14698813`） |
 
 ## 免责声明
 

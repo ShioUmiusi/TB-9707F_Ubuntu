@@ -25,9 +25,23 @@ case $profile in
     seed="$seed $(grep -vh '^#' "$here/profiles/gamescope.seed" | tr '\n' ' ')" ;;
   *) echo "unknown profile: $profile (base|gnome|gamescope)" >&2; exit 1 ;;
 esac
+# Keep the optional camera application out of the base and gamescope images.
+set -- --include="$seed"
+snapshot=$here/build/snapshot/gnome-snapshot_50.0-0ubuntu1+tb9707f1_arm64.deb
+snapshot_enabled=no
+if [ "$profile" = gnome ] && [ -f "$snapshot" ]; then
+  snapshot_enabled=yes
+  hook=/usr/share/mmdebstrap/hooks/file-mirror-automount
+  [ -d "$hook" ] || { echo "missing mmdebstrap hook: $hook" >&2; exit 1; }
+  [ "$(dpkg-deb -f "$snapshot" Package)" = gnome-snapshot ] &&
+    [ "$(dpkg-deb -f "$snapshot" Architecture)" = arm64 ] &&
+    [ "$(dpkg-deb -f "$snapshot" Version)" = 50.0-0ubuntu1+tb9707f1 ] ||
+    { echo "unexpected package: $snapshot" >&2; exit 1; }
+  set -- "$@" --hook-dir="$hook" --include="$snapshot"
+fi
 rm -rf "$out"
 mmdebstrap --arch=arm64 --variant=apt --components="$components" \
-  --include="$seed" "$suite" "$out" "$mirror"
+  "$@" "$suite" "$out" "$mirror"
 # Lay the curated platform files (units, UCM, udev, ...) over the skeleton.
 DESTDIR="$out" sh "$here/install.sh"
 # Enable the units install.sh just placed (systemctl of the target; on a cross
@@ -35,12 +49,17 @@ DESTDIR="$out" sh "$here/install.sh"
 chroot "$out" /bin/bash -lc 'systemctl enable \
   tb9707f-ids.service tb9707f-boot-successful.service \
   hexagonrpcd-sdsp.service iio-sensor-proxy.service tb9707f-als.service \
-  tb9707f-audio.service tb9707f-jack.service' || \
+  tb9707f-audio.service' || \
   echo "warning: enable units after first boot"
 # Drop our model-suffixed debs in and install them if the build scripts ran.
 if ls "$here/build/deb"/*.deb >/dev/null 2>&1; then
   mkdir -p "$out/tmp"
   cp "$here/build/deb"/*.deb "$out/tmp/"
   chroot "$out" /bin/bash -lc 'dpkg -i /tmp/*.deb || true' || true
+fi
+if [ "$snapshot_enabled" = yes ]; then
+  installed=$(dpkg-query --admindir="$out/var/lib/dpkg" -W -f='${Status} ${Version}' gnome-snapshot)
+  [ "$installed" = "install ok installed 50.0-0ubuntu1+tb9707f1" ] ||
+    { echo "unexpected Snapshot installation: $installed" >&2; exit 1; }
 fi
 echo "rootfs at $out"

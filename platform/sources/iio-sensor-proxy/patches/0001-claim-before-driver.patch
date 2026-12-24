@@ -1,20 +1,48 @@
+From: TB-9707F <local>
+Subject: [PATCH] Start polling for clients that claimed before driver_open()
+
+When a client (e.g. mutter/gnome-shell) calls ClaimAccelerometer() while
+find_sensors() is still probing slow SSC drivers over libssc (which
+iterates the default GMainContext), DRIVER_FOR_TYPE() may be NULL or
+non-NULL while DEVICE_FOR_TYPE() and sensor_startup_dbus_invocations_delayed
+are still NULL.
+
+1. Guard Claim and Release polling operations on DEVICE_FOR_TYPE() != NULL
+   instead of driver_type_exists(), so early claims are recorded in
+   data->clients[driver_type] with a disconnect watch and return without
+   dereferencing NULL.
+2. In name_acquired_handler(), once driver_open() succeeds and
+   DEVICE_FOR_TYPE(i) is populated, start polling immediately if any
+   clients already claimed that sensor type (matching uevent_cb()).
+
 --- a/src/iio-sensor-proxy.c	2026-03-03 03:19:51.000000000 +0800
-+++ b/src/iio-sensor-proxy.c	2026-11-23 10:56:41.312990334 +0800
-@@ -513,6 +513,17 @@
- 			return;
++++ b/src/iio-sensor-proxy.c	2026-12-24 23:41:08.130656216 +0800
+@@ -423,7 +423,7 @@
+ 
+ 	g_hash_table_remove (ht, sender);
+ 
+-	if (driver_type_exists (data, driver_type) &&
++	if (DEVICE_FOR_TYPE(driver_type) != NULL &&
+ 	    g_hash_table_size (ht) == 0) {
+ 		SensorDevice *sensor_device = DEVICE_FOR_TYPE(driver_type);
+ 		driver_set_polling (sensor_device, FALSE);
+@@ -522,7 +522,7 @@
+ 							   NULL);
+ 		g_hash_table_insert (ht, g_strdup (sender), GUINT_TO_POINTER (watch_id));
+ 
+-		if (driver_type_exists (data, driver_type)) {
++		if (DEVICE_FOR_TYPE(driver_type) != NULL) {
+ 			SensorDevice *sensor_device = DEVICE_FOR_TYPE(driver_type);
+ 
+ 			/* No other clients for this sensor? Start it */
+@@ -779,6 +779,10 @@
  		}
  
-+		/* A client may claim a sensor before the driver is available: the
-+		 * claim is queued, but the client entry must not be registered yet.
-+		 * Otherwise the entry stays behind, and the next claim sees a
-+		 * non-empty client table, takes the "sensor already active" branch
-+		 * and never calls driver_set_polling() -- the sensor never starts,
-+		 * so the deferred D-Bus reply is never sent. */
-+		if (!driver_type_exists (data, driver_type)) {
-+			g_dbus_method_invocation_return_value (invocation, NULL);
-+			return;
+ 		DEVICE_FOR_TYPE(i) = sensor_device;
++		if (g_hash_table_size (data->clients[i]) > 0) {
++			data->sensor_startup_dbus_event_delayed[i] = TRUE;
++			driver_set_polling (sensor_device, TRUE);
 +		}
-+
- 		watch_id = g_bus_watch_name_on_connection (data->connection,
- 							   sender,
- 							   G_BUS_NAME_WATCHER_FLAGS_NONE,
+ 	}
+ 
+ 	if (!any_sensors_left (data))
