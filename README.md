@@ -79,6 +79,8 @@ sudo sh scripts/build-image.sh gamescope  # gamescope 叠加层（+ profiles/gam
 | `tb9707f-als.service` | `iio-sensor-proxy` 之后 | 环境光自动亮度 |
 | `tb9707f-audio.service` | `graphical.target` 之后 | 加载音频模块并应用 ALSA UCM2 路由 |
 
+双 CS35L45 外放在 UCM 初始化后默认应用 0° 声场。需要 Python 3、`alsa-utils` 和板载声卡控制权限。运行 `tb9707f-orientation status` 查看两颗功放的 CH_BAL 控件值。将平板横持、充电口朝左时运行 `tb9707f-orientation 270`。角度按 Android 方向编号，0° 为前摄朝上的竖屏。0°/90° 共用一组参数，180°/270° 共用另一组。桌面或游戏会话可在方向改变时调用此命令。
+
 完整的用户态架构、音频/传感器/摄像头所有权与排障记录见 [docs/bringup.md](docs/bringup.md)。
 
 ### 已知冲突与说明

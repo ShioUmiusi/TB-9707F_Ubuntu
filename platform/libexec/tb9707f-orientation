@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+"""Apply a stock speaker orientation to the TB-9707F sound card."""
+
+import argparse
+import fcntl
+import os
+import re
+import subprocess
+import sys
+
+
+CARD = 'TB9707F'
+ZERO = bytes(4)
+BALANCE = bytes.fromhex('00 40 00 00')
+GROUPS = {(BALANCE, ZERO): '0/90', (ZERO, BALANCE): '180/270'}
+
+
+def mixer(chip, value=None):
+    name = f'SPK{chip} DSP1 Protection cd CH_BAL'
+    cmd = ['/usr/bin/amixer', '-c', CARD]
+    if value is None:
+        cmd.extend(['cget', 'name=' + name])
+    else:
+        cmd.extend(['-q', 'cset', 'name=' + name, ','.join(map(str, value))])
+    result = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True,
+                            env={'LC_ALL': 'C'}, timeout=3)
+    if value is None:
+        match = re.search(r'^ *: values=(.*)$', result.stdout, re.MULTILINE)
+        if not match or not re.search(r'type=BYTES,access=rw[^,]*,values=4$', result.stdout, re.MULTILINE):
+            raise RuntimeError(f'Unexpected ALSA control format: {name}')
+        data = bytes(int(part, 0) for part in match[1].split(','))
+        if len(data) != 4:
+            raise RuntimeError(f'Unexpected ALSA control size: {name}')
+        return data
+
+
+def read_pair():
+    return mixer(1), mixer(2)
+
+
+def apply_pair(before, target):
+    changed = []
+    try:
+        for chip, value in enumerate(target, 1):
+            if before[chip - 1] != value:
+                changed.append(chip)
+                mixer(chip, value)
+        if read_pair() != target:
+            raise RuntimeError('Speaker balance readback mismatch')
+    except (Exception, KeyboardInterrupt):
+        for chip in reversed(changed):
+            try:
+                mixer(chip, before[chip - 1])
+            except Exception as error:
+                print(f'SPK{chip} rollback failed: {error}', file=sys.stderr)
+        if read_pair() != before:
+            raise RuntimeError('Speaker balance rollback mismatch')
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Set speaker direction in Android display degrees. '
+                    '0 = portrait, camera up. 270 = USB left, camera right. '
+                    'status reads the ALSA pair; angles in each group are equivalent.')
+    parser.add_argument('action', choices=['0', '90', '180', '270', 'status'])
+    action = parser.parse_args().action
+    # All sessions, including the boot hook, share the sound card inode.
+    fd = os.open('/proc/asound/' + CARD, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        pair = read_pair()
+        if action != 'status':
+            target = (BALANCE, ZERO) if int(action) < 180 else (ZERO, BALANCE)
+            apply_pair(pair, target)
+            pair = target
+        print(f'group={GROUPS.get(pair, "unmapped")} '
+              f'SPK1={pair[0].hex()} SPK2={pair[1].hex()}')
+    finally:
+        os.close(fd)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(f'tb9707f-orientation: {error}')

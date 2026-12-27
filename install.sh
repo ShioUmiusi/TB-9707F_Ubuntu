@@ -84,6 +84,10 @@ for h in "$here"/platform/libexec/*; do
 	put 755 "platform/libexec/$(basename "$h")" "$libexec/$(basename "$h")"
 done
 
+# Expose the same speaker control to desktop and gamescope sessions.
+install -d -m 755 "$DESTDIR$PREFIX/bin"
+ln -sfn ../libexec/tb9707f/tb9707f-orientation "$DESTDIR$PREFIX/bin/tb9707f-orientation"
+
 # tb9707f-als is C (platform/src), not a script: the interpreter must not be
 # part of the platform. Build it with scripts/build-als.sh first; the binary
 # has to match the target architecture, so it is not checked in.
