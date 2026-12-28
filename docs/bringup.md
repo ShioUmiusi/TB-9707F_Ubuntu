@@ -14,7 +14,8 @@ Architectural ownership, runtime constraints, and root causes behind the userspa
   - `platform/systemd/system/alsa-restore.service.d/10-ucm.conf` + `platform/libexec/alsa-other-cards` and `render-restore-rule` (generating `/etc/udev/rules.d/90-alsa-restore.rules`) skip `alsactl restore` for the on-board `TB9707F` card so UCM2 owns its mixer state, while keeping restore intact for external USB/HDMI audio devices.
 - **ADSP Format & Rate Constraints**:
   - `51-y700-format.conf` pins playback to `S24LE` (SM8250 ADSP rejects 32 valid-bit streams) and dual-mic capture to `S16LE` at 48 kHz.
-  - `99-y700-rates.conf` enables `44.1 / 48 / 88.2 / 96 kHz` switching (matching the 4 valid CS35L45 FS rates).
+  - `99-y700-rates.conf` enables `44.1 / 48 / 88.2 / 96 kHz` switching across the audio graph. Use 48 kHz for protected speakers. Native 96 kHz speaker playback can time out on PAUSE with the shipped DSP tuning. A temporary direct route worked at 96 kHz with speaker protection bypassed. The default route keeps protection enabled.
+  - GNOME images enable the user service `tb9707f-orientation-listener.service`. It reads the DSI-1 transform from Mutter and applies the corresponding channel balance to both amplifiers. On existing GNOME installs, install `python3-gi`, run `systemctl --user daemon-reload`, then `systemctl --user enable --now tb9707f-orientation-listener.service` from the desktop session.
 
 ## 2. Sensors & Auto-Rotation (SLPI / FastRPC / `iio-sensor-proxy`)
 

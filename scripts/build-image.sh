@@ -51,6 +51,9 @@ chroot "$out" /bin/bash -lc 'systemctl enable \
   hexagonrpcd-sdsp.service iio-sensor-proxy.service tb9707f-als.service \
   tb9707f-audio.service' || \
   echo "warning: enable units after first boot"
+if [ "$profile" = gnome ]; then
+  chroot "$out" systemctl --global enable tb9707f-orientation-listener.service
+fi
 # Drop our model-suffixed debs in and install them if the build scripts ran.
 if ls "$here/build/deb"/*.deb >/dev/null 2>&1; then
   mkdir -p "$out/tmp"

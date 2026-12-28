@@ -84,6 +84,10 @@ for h in "$here"/platform/libexec/*; do
 	put 755 "platform/libexec/$(basename "$h")" "$libexec/$(basename "$h")"
 done
 
+# Only GNOME images enable the Mutter display listener.
+put 644 platform/systemd/user/tb9707f-orientation-listener.service \
+    "$PREFIX/lib/systemd/user/tb9707f-orientation-listener.service"
+
 # Expose the same speaker control to desktop and gamescope sessions.
 install -d -m 755 "$DESTDIR$PREFIX/bin"
 ln -sfn ../libexec/tb9707f/tb9707f-orientation "$DESTDIR$PREFIX/bin/tb9707f-orientation"

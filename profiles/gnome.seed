@@ -1,5 +1,6 @@
 # gnome.seed -- GNOME desktop add-on layered over base.seed.
 gnome-shell
+python3-gi
 gdm3
 gnome-control-center
 nautilus

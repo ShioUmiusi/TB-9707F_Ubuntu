@@ -1,0 +1,275 @@
+#!/usr/bin/python3 -I
+"""Apply speaker orientation when GNOME's internal display transform changes."""
+
+import os
+import signal
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+try:
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository.GLibUnix import signal_add
+except (ImportError, ValueError):
+    from gi.repository.GLib import unix_signal_add as signal_add
+
+
+CLI_PATH = "/usr/local/bin/tb9707f-orientation"
+BUS_NAME = "org.gnome.Mutter.DisplayConfig"
+OBJECT_PATH = "/org/gnome/Mutter/DisplayConfig"
+INTERFACE = "org.gnome.Mutter.DisplayConfig"
+STATE_SIGNATURE = (
+    "(ua((ssss)a(siiddada{sv})a{sv})"
+    "a(iiduba(ssss)a{sv})a{sv})"
+)
+INTERNAL_CONNECTOR = "DSI-1"
+
+# USB down is transform 1. USB left is transform 2 (Android 270).
+ANGLE_BY_TRANSFORM = (90, 0, 270, 180)
+
+
+def log(message):
+    print(f"tb9707f-orientation-listener: {message}", flush=True)
+
+
+def env_ms(name, default):
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except ValueError:
+        log(f"invalid {name}; using {default} ms")
+        return default
+
+
+def angle_from_state(state):
+    """Return the CLI angle for the logical monitor containing DSI-1."""
+    for logical_monitor in state[2]:
+        transform = logical_monitor[3]
+        for connector in logical_monitor[5]:
+            if connector[0] != INTERNAL_CONNECTOR:
+                continue
+            if not isinstance(transform, int) or not 0 <= transform < len(
+                ANGLE_BY_TRANSFORM
+            ):
+                return None
+            return ANGLE_BY_TRANSFORM[transform]
+    return None
+
+
+class OrientationListener:
+    def __init__(self, loop, cli_path, retry_ms, retry_max_ms, refresh_ms):
+        self.loop = loop
+        self.cli_path = cli_path
+        self.retry_initial_ms = retry_ms
+        self.retry_max_ms = retry_max_ms
+        self.retry_ms = retry_ms
+        self.desired = None
+        self.applied = None
+        self.process = None
+        self.running_angle = None
+        self.retry_source = None
+        self.owner_present = False
+        self.stopping = False
+
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.name_watch = Gio.bus_watch_name_on_connection(
+            self.bus,
+            BUS_NAME,
+            Gio.BusNameWatcherFlags.NONE,
+            self._on_name_appeared,
+            self._on_name_vanished,
+        )
+        self.signal_subscription = self.bus.signal_subscribe(
+            BUS_NAME,
+            INTERFACE,
+            "MonitorsChanged",
+            OBJECT_PATH,
+            None,
+            Gio.DBusSignalFlags.NONE,
+            self._on_monitors_changed,
+        )
+        GLib.timeout_add(refresh_ms, self._on_periodic)
+        log(f"watching {BUS_NAME} for {INTERNAL_CONNECTOR}")
+
+    def _cancel_retry(self):
+        if self.retry_source is not None:
+            GLib.source_remove(self.retry_source)
+            self.retry_source = None
+
+    def _invalidate(self):
+        self.desired = None
+        self.applied = None
+        self._cancel_retry()
+        self.retry_ms = self.retry_initial_ms
+
+    def _on_name_appeared(self, _connection, _name, _owner):
+        self.owner_present = True
+        log("Mutter DisplayConfig appeared")
+        self._refresh(new_event=True)
+
+    def _on_name_vanished(self, _connection, _name):
+        self.owner_present = False
+        log("Mutter DisplayConfig vanished")
+        self._invalidate()
+
+    def _on_monitors_changed(self, *_args):
+        self._refresh(new_event=True)
+
+    def _on_periodic(self):
+        self._refresh(new_event=False)
+        return GLib.SOURCE_CONTINUE
+
+    def _refresh(self, new_event):
+        if not self.owner_present or self.stopping:
+            return
+        try:
+            reply = self.bus.call_sync(
+                BUS_NAME,
+                OBJECT_PATH,
+                INTERFACE,
+                "GetCurrentState",
+                None,
+                GLib.VariantType.new(STATE_SIGNATURE),
+                Gio.DBusCallFlags.NO_AUTO_START,
+                2000,
+                None,
+            )
+            angle = angle_from_state(reply.unpack())
+        except (GLib.Error, TypeError, IndexError) as error:
+            log(f"GetCurrentState failed: {error}")
+            return
+        self._update_angle(angle, new_event)
+
+    def _update_angle(self, angle, new_event):
+        if angle is None:
+            if self.desired is not None:
+                log("DSI-1 unavailable or transform unsupported; speakers unchanged")
+            self._invalidate()
+            return
+
+        changed = angle != self.desired
+        if changed:
+            self.desired = angle
+            self.applied = None
+            self._cancel_retry()
+            self.retry_ms = self.retry_initial_ms
+        elif new_event:
+            self._cancel_retry()
+            self.retry_ms = self.retry_initial_ms
+
+        if self.applied == angle or self.process is not None:
+            return
+        if changed or new_event:
+            self._launch(angle)
+
+    def _launch(self, angle):
+        self._cancel_retry()
+        self.applied = None
+        self.running_angle = angle
+        try:
+            process = Gio.Subprocess.new(
+                [self.cli_path, str(angle)],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+            )
+        except GLib.Error as error:
+            log(f"cannot start {self.cli_path}: {error}")
+            self.running_angle = None
+            if self.desired == angle:
+                self._schedule_retry(angle)
+            return
+        self.process = process
+        process.communicate_utf8_async(None, None, self._on_cli_done)
+
+    def _schedule_retry(self, angle):
+        if self.retry_source is not None or self.stopping:
+            return
+        delay = self.retry_ms
+        log(f"retrying angle {angle} in {delay} ms")
+        self.retry_source = GLib.timeout_add(delay, self._on_retry, angle)
+        self.retry_ms = min(self.retry_ms * 2, self.retry_max_ms)
+
+    def _on_retry(self, angle):
+        self.retry_source = None
+        if (
+            not self.stopping
+            and self.desired == angle
+            and self.applied != angle
+            and self.process is None
+        ):
+            self._launch(angle)
+        return GLib.SOURCE_REMOVE
+
+    def _on_cli_done(self, process, result):
+        angle = self.running_angle
+        self.process = None
+        self.running_angle = None
+        try:
+            communicated, stdout, stderr = process.communicate_utf8_finish(result)
+        except GLib.Error as error:
+            communicated, stdout, stderr = False, "", str(error)
+        if process.get_if_exited():
+            status = process.get_exit_status()
+        else:
+            status = -1
+        success = communicated and status == 0
+
+        if success:
+            detail = stdout.strip()
+            log(f"applied angle {angle}" + (f": {detail}" if detail else ""))
+        else:
+            detail = (stderr or stdout or "").strip() or f"exit {status}"
+            log(f"angle {angle} failed: {detail}")
+
+        if self.stopping:
+            self.loop.quit()
+            return
+        if success and self.desired == angle:
+            self.applied = angle
+            self.retry_ms = self.retry_initial_ms
+        elif not success and self.desired == angle:
+            self._schedule_retry(angle)
+            return
+
+        if (
+            self.desired is not None
+            and self.desired != self.applied
+            and self.process is None
+        ):
+            self._cancel_retry()
+            self.retry_ms = self.retry_initial_ms
+            self._launch(self.desired)
+
+    def stop(self, *_args):
+        if self.stopping:
+            return GLib.SOURCE_REMOVE
+        self.stopping = True
+        self._cancel_retry()
+        # Let an in-flight paired ALSA update finish its readback or rollback.
+        if self.process is None:
+            self.loop.quit()
+        return GLib.SOURCE_REMOVE
+
+
+def main():
+    loop = GLib.MainLoop()
+    cli_path = os.environ.get("TB9707F_ORIENTATION_BIN", CLI_PATH)
+    listener = OrientationListener(
+        loop,
+        cli_path,
+        env_ms("TB9707F_ORIENTATION_RETRY_MS", 1000),
+        env_ms("TB9707F_ORIENTATION_RETRY_MAX_MS", 30000),
+        env_ms("TB9707F_ORIENTATION_REFRESH_MS", 30000),
+    )
+    signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, listener.stop)
+    signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, listener.stop)
+    try:
+        loop.run()
+    except KeyboardInterrupt:
+        listener.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

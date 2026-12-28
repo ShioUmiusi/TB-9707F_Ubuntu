@@ -14,4 +14,6 @@ wireplumber
 bluez
 wpasupplicant
 alsa-ucm-conf
+alsa-utils
+python3
 openssh-server

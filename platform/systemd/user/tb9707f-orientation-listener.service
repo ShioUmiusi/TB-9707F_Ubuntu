@@ -1,0 +1,15 @@
+[Unit]
+Description=TB-9707F speaker orientation from GNOME internal display
+Before=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+KillMode=mixed
+Environment=TB9707F_ORIENTATION_BIN=/usr/libexec/tb9707f/tb9707f-orientation
+ExecStart=/usr/bin/python3 -I /usr/libexec/tb9707f/tb9707f-orientation-listener
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

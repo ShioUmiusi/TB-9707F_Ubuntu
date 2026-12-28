@@ -79,7 +79,9 @@ The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enabl
 | `tb9707f-als.service` | After `iio-sensor-proxy` | Ambient light automatic brightness |
 | `tb9707f-audio.service` | After `graphical.target` | Loads audio modules and applies the ALSA UCM2 profile |
 
-The two CS35L45 speakers default to the 0° profile after UCM initialization. The command requires Python 3, `alsa-utils`, and access to the onboard ALSA controls. Run `tb9707f-orientation status` to inspect both CH_BAL values. For landscape with the USB port on the left, run `tb9707f-orientation 270`. Angles follow Android display rotation, with 0° in portrait and the front camera at the top. The two profiles cover 0°/90° and 180°/270°. Desktop and gaming sessions can call the command when orientation changes.
+The two CS35L45 speakers default to the 0° profile after UCM initialization. The command requires Python 3, `alsa-utils`, and access to the onboard ALSA controls. Run `tb9707f-orientation status` to inspect both CH_BAL values. For landscape with the USB port on the left, run `tb9707f-orientation 270`. Angles follow Android display rotation, with 0° in portrait and the front camera at the top. The two profiles cover 0°/90° and 180°/270°. GNOME images enable the user service `tb9707f-orientation-listener.service` to follow internal display rotation. Other desktops and gaming sessions can call the command when orientation changes.
+
+Use 24-bit / 48 kHz for protected speaker playback. The stock tuning targets 48 kHz. Native 96 kHz speaker playback can time out on DSP PAUSE. The 96 kHz direct-path test bypassed speaker protection. The default configuration keeps protection enabled.
 
 For full userspace architecture, audio/sensor/camera ownership, and bring-up notes, see [docs/bringup.md](docs/bringup.md).
 
