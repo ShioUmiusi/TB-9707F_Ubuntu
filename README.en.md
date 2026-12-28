@@ -5,6 +5,9 @@
 Userspace platform files and Ubuntu 26.04 LTS (`resolute`, `arm64`) root filesystem build scripts for the **Lenovo Legion Y700 (2022, model `TB-9707F`, Qualcomm SM8250-AC)**.
 
 > [!WARNING]
+> **Back up the entire original `persist` partition before flashing.** This project relies on the calibration data unique to your device. Keep the backup off the device. Never erase this partition or overwrite it with a backup from another device.
+
+> [!WARNING]
 > **Status: work in progress.** Companion mainline kernel: [TB-9707F_Mainline](https://github.com/ShioUmiusi/TB-9707F_Mainline). This repository contains userspace integration files and rootfs build scripts only — no kernel images or proprietary vendor firmware are redistributed.
 
 ## Repository Layout
