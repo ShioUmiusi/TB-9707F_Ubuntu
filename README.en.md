@@ -74,15 +74,22 @@ The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enabl
 
 | Unit | Ordering | Purpose |
 |---|---|---|
-| `tb9707f-ids.service` | Early boot | Prepare per-device Y7C1 calibration from read-only persist and network addresses before controller setup |
+| `tb9707f-ids.service` | After local filesystems | Generate speaker calibration from this tablet’s `persist` and prepare Bluetooth and Wi-Fi addresses |
 | `tb9707f-boot-successful.service` | `multi-user.target` | Marks the active A/B slot boot-successful via `qbootctl` |
 | `tb9707f-fastrpc.service` | After `graphical.target` | Loads `fastrpc` and prepares `/dev/fastrpc-sdsp` |
 | `hexagonrpcd-sdsp.service` | After `graphical.target` | SLPI FastRPC daemon |
 | `iio-sensor-proxy.service` | After `hexagonrpcd-sdsp` | Exposes SSC sensors over D-Bus |
 | `tb9707f-als.service` | After `iio-sensor-proxy` | Ambient light automatic brightness |
-| `tb9707f-audio.service` | After `graphical.target` | Loads audio modules and applies the ALSA UCM2 profile |
+| `tb9707f-audio.service` | After `graphical.target` | Check calibration readiness before loading audio modules and applying ALSA UCM2 routing |
 
-On upgrade rerun install.sh and `systemctl reenable tb9707f-ids.service`. Each boot tb9707f-ids reads spk_{1,2}_cal_r and spk_{1,2}_ambient from local persist/audio with ro,noload. Ship only the link to /run/tb9707f-factory/tb9707f-speakers.bin. Existing files are preserved. Missing, invalid or conflicting calibration leaves no speakers-ready marker in that directory and stops the audio unit before module loading. Check the marker before manual UCM too. Only bluetooth.service invokes --bluetooth.
+### Device calibration and network addresses
+
+On upgrade, rerun `sh install.sh`, then run `systemctl daemon-reload` and `systemctl reenable tb9707f-ids.service` on the target.
+
+- **Speakers**: At each boot, `tb9707f-ids` mounts `persist` read-only and builds the Y7C1 file from both speakers’ `cal_r` and `ambient` values. The installer links the firmware name to `/run/tb9707f-factory/tb9707f-speakers.bin` and preserves existing files. Missing or invalid calibration stops the audio service before module loading. Check for `/run/tb9707f-factory/speakers-ready` before applying UCM manually.
+- **Network addresses**: User overrides take precedence over factory addresses, with `machine-id` as the fallback. Only the Bluetooth service calls `tb9707f-ids --bluetooth` with the controller present. Speaker calibration depends on neither Bluetooth nor `machine-id`.
+
+### Speaker orientation and sample rates
 
 The two CS35L45 speakers default to the 0° profile after UCM initialization. The command requires Python 3, `alsa-utils`, and access to the onboard ALSA controls. Run `tb9707f-orientation status` to inspect both CH_BAL values. For landscape with the USB port on the left, run `tb9707f-orientation 270`. Angles follow Android display rotation, with 0° in portrait and the front camera at the top. The two profiles cover 0°/90° and 180°/270°. GNOME images enable the user service `tb9707f-orientation-listener.service` to follow internal display rotation. Other desktops and gaming sessions can call the command when orientation changes.
 
@@ -114,7 +121,7 @@ For full userspace architecture, audio/sensor/camera ownership, and bring-up not
 
 - Unofficial community port; not affiliated with or endorsed by Lenovo or Qualcomm.
 - Modifying or flashing system partitions may void the warranty and can cause boot failure or data loss; provided as is at your own risk.
-- No proprietary vendor firmware is included in this repository; extract required files from your own device.
+- Follow [TB-9707F_Firmware](https://github.com/ShioUmiusi/TB-9707F_Firmware) to package all 18 common firmware files in a single gzip initramfs for the boot image. Keep per-device calibration out of shared images.
 
 ## License
 

@@ -4,6 +4,8 @@ Architectural ownership, runtime constraints, and root causes behind the userspa
 
 ## 1. Audio Stack Ownership (UCM2 / WirePlumber / `alsa-restore`)
 
+- **Before UCM**: The installer links the calibration firmware name to `/run/tb9707f-factory/tb9707f-speakers.bin`. The default `tb9707f-ids` phase reads both speakers from persist even when both network addresses are pinned. Only the Bluetooth drop-in waits for hci0. The audio unit checks `/run/tb9707f-factory/speakers-ready` before module loading. If absent, inspect the ids journal and the firmware link. A successful ids unit alone does not establish calibration readiness.
+- **After switching root**: Verify that the boot environment keeps the two Protection firmware pairs accessible under `/lib/firmware/cirrus/` when the audio service starts. The per-device calibration link supplies only the Y7C1 file.
 - **Dual-PCM UCM2 (`platform/alsa-ucm2/Lenovo/tb9707f/HiFi.conf`)**:
   - `Headphone` uses `MultiMedia1` (`hw:TB9707F,0` → `RX_CODEC_DMA_RX_0` → WCD9385) with `JackControl "Headphone Jack"` and explicit `HPHL/HPHR Switch` + `HPHL/HPHR_RDAC Switch` sequencing.
   - `Speaker` uses `MultiMedia3` (`hw:TB9707F,2` → `PRI_MI2S_RX` → dual CS35L45 Halo DSP) with `SPK1/2 DSP1 Enable Switch` and `SPK1/2 AMP Enable Switch`.
