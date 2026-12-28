@@ -7,8 +7,8 @@ Documentation=file:/usr/libexec/tb9707f/tb9707f-audio-modules
 #
 # The ordering inside the script is a real dependency chain, not a preference:
 # pinctrl -> apr -> q6* -> lpass macros -> soundwire -> codec -> machine driver.
-After=graphical.target alsa-restore.service
-Wants=graphical.target
+After=graphical.target alsa-restore.service tb9707f-ids.service
+Wants=graphical.target tb9707f-ids.service
 # alsa-restore is After=sysinit and may land either side of the card
 # appearing, so it is named explicitly: when it runs late it restores a
 # saved state over whatever this unit just applied. Ordering it first
@@ -17,6 +17,7 @@ Wants=graphical.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStartPre=/usr/bin/test -f /run/tb9707f-factory/speakers-ready
 ExecStart=/usr/libexec/tb9707f/tb9707f-audio-modules
 # Apply the default ALSA use case once the card exists.
 #

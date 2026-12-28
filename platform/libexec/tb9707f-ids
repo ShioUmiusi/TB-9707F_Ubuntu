@@ -1,18 +1,14 @@
 #!/bin/sh
-# tb9707f-ids -- give this install its network identities.
+# tb9707f-ids -- read this unit's factory identities and speaker calibration.
 #
 # One service, one read of the persist partition, every identity that lives
 # there, avoiding multiple services mounting persist independently.
 #
 # What it does:
-#   1. Bluetooth public address -> handed to the controller now
+#   1. Bluetooth public address -> applied before bluetoothd starts
 #   2. Wi-Fi MAC                -> written as a udev .link, applied next boot
 #
-# Values it deliberately does NOT touch yet (documented, not forgotten):
-#   persist/audio/spk_{1,2}_{f0,cal_r,ambient}  -- speaker calibration
-#   persist/aw8697_f0, aw8697x_f0, aw_cali_lra.txt -- haptics calibration
-# When the audio and haptics work starts, extend THIS script rather than
-# writing a second one that mounts persist on its own.
+#   3. Speaker calibration     -> volatile firmware for the two amplifiers
 #
 # Why any of this is needed:
 #   The QCA6391's NVM file (qca/htnv20.bin, tag 2) carries the placeholder
@@ -37,6 +33,7 @@ set -eu
 
 PERSIST=/dev/disk/by-partlabel/persist
 MNT=/run/tb9707f-ids
+CALDIR=/run/tb9707f-factory
 CONF=/etc/tb9707f
 BT_PINNED=$CONF/bt-address
 WLAN_PINNED=$CONF/wlan-address
@@ -45,9 +42,50 @@ WLINK=/etc/systemd/network/10-tb9707f-wlan-mac.link
 log() { echo "tb9707f-ids: $*"; }
 die() { log "$*"; exit 1; }
 
+valid() {
+	case "$1" in
+		[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:\
+[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]) ;;
+		*) return 1 ;;
+	esac
+	[ "$1" = "00:00:00:00:00:00" ] && return 1
+	return 0
+}
+
+if [ "${1:-}" = --bluetooth ]; then
+	bt_addr=$(cat "$CALDIR/bt-address") || die "factory address unavailable"
+	valid "$bt_addr" || die "invalid prepared address"
+	# --- 2. Bluetooth address ---------------------------------------------------
+	#
+	# btmgmt with an inherited /dev/null stdin issues its command and never
+	# returns; `echo |` gives it a stdin that ends immediately (returns in ~2 ms).
+	# Not `sleep N |`: a pipeline lives as long as its last member.
+	#
+	# Retry because hci0 may not be registered yet when this runs. Stop as soon as
+	# the controller already carries the address.
+
+	i=1
+	while [ "$i" -le 6 ]; do
+		if echo | timeout 5 btmgmt --index 0 info 2>/dev/null | grep -qi "addr $bt_addr"; then
+			log "controller already has the address"
+			exit 0
+		fi
+		if echo | timeout 5 btmgmt --index 0 public-addr "$bt_addr" 2>/dev/null \
+			| grep -q complete; then
+			log "bluetooth address applied (attempt $i)"
+			exit 0
+		fi
+		i=$((i + 1))
+		[ "$i" -le 6 ] && sleep 2
+	done
+
+	die "could not set the Bluetooth address after 6 attempts"
+fi
+[ "$#" -eq 0 ] || die "unexpected argument"
+
 # --- read persist once ------------------------------------------------------
 #
-# Nothing else in this image mounts persist: it holds the factory MAC
+# This read-only mount provides the factory MAC
 # addresses, speaker and haptics calibration, and Android's own leftovers.
 # Mounting it read-only for the duration of this script and unmounting right
 # after is the whole budget. It stays absent from /etc/fstab on purpose.
@@ -60,9 +98,8 @@ wlan_src=""
 [ -s "$BT_PINNED" ]   && { bt_addr=$(tr -d ' \n' < "$BT_PINNED"   | tr 'a-f' 'A-F');   bt_src="pinned $BT_PINNED"; }
 [ -s "$WLAN_PINNED" ] && { wlan_addr=$(tr -d ' \n' < "$WLAN_PINNED" | tr 'a-f' 'A-F'); wlan_src="pinned $WLAN_PINNED"; }
 
-# /dev/disk/by-partlabel/persist is a udev symlink. This unit starts after
-# hci0 appears, which is not necessarily after the UFS partitions have been
-# scanned, so the symlink is sometimes still missing at this point. Waiting for
+# /dev/disk/by-partlabel/persist is a udev symlink. The unit may run before
+# UFS enumeration has completed. Waiting for
 # it here is cheaper than ordering the unit after the device node, and the
 # by-partlabel link is not the only way to reach the partition: the UFS part
 # number is fixed on this board, so /dev/sda2 is an equivalent fallback.
@@ -83,15 +120,79 @@ resolve_persist() {
 	return 1
 }
 
-if [ -z "$bt_addr" ] || [ -z "$wlan_addr" ]; then
-	if ! resolve_persist; then
-		log "warning: no persist partition found ($PERSIST, /dev/sda2) -- falling back to machine-id derivation"
-	fi
-fi
+# Protection consumes only R and ambient.
+factory_number() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	size=$(wc -c < "$1") || return 1
+	[ "$size" -ge 1 ] && [ "$size" -le 10 ] || return 1
+	value=$(cat "$1") || return 1
+	[ "${#value}" -eq "$size" ] || return 1
+	case "$value" in *[!0-9]*|0?*) return 1 ;; esac
+	[ "$value" -le 2147483647 ] || return 1
+	printf %s "$value"
+}
 
-if [ -b "$PERSIST" ] && { [ -z "$bt_addr" ] || [ -z "$wlan_addr" ]; }; then
-	mkdir -p "$MNT"
-	if mount -o ro "$PERSIST" "$MNT" 2>/dev/null; then
+be32() {
+	for shift in 24 16 8 0; do
+		oct=$(printf '%03o' "$(( ($1 >> shift) & 255 ))") || return 1
+		printf "\\$oct" || return 1
+	done
+}
+
+speaker_calibration() (
+	umask 077
+	[ -d "$MNT/audio" ] && [ ! -L "$MNT/audio" ] || exit 1
+	mkdir -p "$CALDIR" || exit 1
+	tmp=$(mktemp "$CALDIR/.speakers.XXXXXX") || exit 1
+	trap 'rm -f "$tmp"' EXIT
+	{
+		printf Y7C1 || exit 1
+		for n in 1 2; do
+			r=$(factory_number "$MNT/audio/spk_${n}_cal_r") || exit 1
+			ambient=$(factory_number "$MNT/audio/spk_${n}_ambient") || exit 1
+			[ "$r" -gt 0 ] && [ "$r" -lt 2147483647 ] || exit 1
+			for word in "$r" 1 "$((r + 1))" "$ambient"; do
+				be32 "$word" || exit 1
+			done
+		done
+	} > "$tmp" || exit 1
+	[ "$(wc -c < "$tmp")" -eq 36 ] || exit 1
+	# The installer normally links the firmware name into /run. A pre-existing
+	# regular file must belong to this device and must never be replaced.
+	fw=/lib/firmware/cirrus/tb9707f-speakers.bin
+	dst=$CALDIR/tb9707f-speakers.bin
+	if [ -L "$fw" ]; then
+		[ "$(readlink "$fw")" = "$dst" ] || exit 1
+	elif [ -f "$fw" ]; then
+		dst=$fw
+	else
+		exit 1
+	fi
+	if [ ! -e "$dst" ]; then
+		ln -T "$tmp" "$dst" || exit 1
+	fi
+	[ -f "$dst" ] && [ ! -L "$dst" ] || exit 1
+	cmp -s -n 36 "$tmp" "$dst" || exit 1
+	case "$(wc -c < "$dst")" in
+		36) ;;
+		228)
+			for offset in 36 132; do
+				[ "$(od -An -tx1 -j "$offset" -N4 "$dst" | tr -d ' ')" = 00000018 ] || exit 1
+			done ;;
+		*) exit 1 ;;
+	esac
+	: > "$CALDIR/speakers-ready" || exit 1
+)
+
+install -d -m 0700 "$CALDIR"
+rm -f "$CALDIR/speakers-ready"
+# Pinned addresses never replace factory speaker data.
+if ! resolve_persist; then
+	log "warning: persist unavailable, no factory data"
+else
+	install -d -m 0700 "$MNT"
+	if mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$PERSIST" "$MNT" 2>/dev/null; then
+		trap 'umount "$MNT"' EXIT
 		if [ -z "$bt_addr" ] && [ -s "$MNT/bt_macaddress" ]; then
 			bt_addr=$(tr -d ' \n' < "$MNT/bt_macaddress" | tr 'a-f' 'A-F')
 			bt_src="factory $PERSIST/bt_macaddress"
@@ -104,7 +205,9 @@ if [ -b "$PERSIST" ] && { [ -z "$bt_addr" ] || [ -z "$wlan_addr" ]; }; then
 				wlan_src="factory $PERSIST/qca6390/wlan_mac.bin"
 			fi
 		fi
-		umount "$MNT" || log "warning: umount $MNT failed"
+		speaker_calibration || log "warning: no valid stereo calibration pair"
+		umount "$MNT" || die "umount $MNT failed"
+		trap - EXIT
 		# Report where the values actually came from, including the fallback path.
 		[ -n "$bt_src" ]   && bt_src=$(echo "$bt_src"   | sed "s|/dev/disk/by-partlabel/persist|$PERSIST|")
 		[ -n "$wlan_src" ] && wlan_src=$(echo "$wlan_src" | sed "s|/dev/disk/by-partlabel/persist|$PERSIST|")
@@ -133,18 +236,11 @@ derive() { # $1 = label
 
 # --- validate ---------------------------------------------------------------
 
-valid() {
-	case "$1" in
-		[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:\
-[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]) ;;
-		*) return 1 ;;
-	esac
-	[ "$1" = "00:00:00:00:00:00" ] && return 1
-	return 0
-}
-
 valid "$bt_addr"   || die "invalid Bluetooth address from $bt_src"
 valid "$wlan_addr" || die "invalid Wi-Fi address from $wlan_src"
+install -d -m 0700 "$CALDIR"
+(umask 077; printf '%s\n' "$bt_addr" > "$CALDIR/bt-address.new")
+mv -fT "$CALDIR/bt-address.new" "$CALDIR/bt-address"
 log "bluetooth address from $bt_src"
 log "wi-fi address from $wlan_src"
 
@@ -180,29 +276,3 @@ EOF
 else
 	log "$WLINK already exists, left alone"
 fi
-
-# --- 2. Bluetooth address ---------------------------------------------------
-#
-# btmgmt with an inherited /dev/null stdin issues its command and never
-# returns; `echo |` gives it a stdin that ends immediately (returns in ~2 ms).
-# Not `sleep N |`: a pipeline lives as long as its last member.
-#
-# Retry because hci0 may not be registered yet when this runs. Stop as soon as
-# the controller already carries the address.
-
-i=1
-while [ "$i" -le 6 ]; do
-	if echo | timeout 5 btmgmt --index 0 info 2>/dev/null | grep -qi "addr $bt_addr"; then
-		log "controller already has the address"
-		exit 0
-	fi
-	if echo | timeout 5 btmgmt --index 0 public-addr "$bt_addr" 2>/dev/null \
-		| grep -q complete; then
-		log "bluetooth address applied (attempt $i)"
-		exit 0
-	fi
-	i=$((i + 1))
-	[ "$i" -le 6 ] && sleep 2
-done
-
-die "could not set the Bluetooth address after 6 attempts"

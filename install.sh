@@ -221,6 +221,16 @@ done
 put 644 platform/etc/chromium.d/tb9707f-video \
 	"$SYSCONFDIR/chromium.d/tb9707f-video"
 
+# Only a link travels in the image. Device-specific data lives in /run.
+caldir=$DESTDIR$PREFIX/lib/firmware/cirrus
+calfile=$caldir/tb9707f-speakers.bin
+install -d -m 755 "$caldir"
+if [ ! -L "$calfile" ] && [ ! -e "$calfile" ]; then
+	ln -s /run/tb9707f-factory/tb9707f-speakers.bin "$calfile"
+elif [ "$(readlink "$calfile" || :)" != /run/tb9707f-factory/tb9707f-speakers.bin ]; then
+	echo "Existing calibration file left untouched: $calfile" >&2
+fi
+
 UCM2=$DESTDIR$PREFIX/share/alsa/ucm2
 install -d -m 755 "$UCM2/Lenovo/tb9707f" "$UCM2/conf.d/sm8250"
 put 644 platform/alsa-ucm2/Lenovo/tb9707f/HiFi.conf \

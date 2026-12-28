@@ -71,13 +71,15 @@ The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enabl
 
 | Unit | Ordering | Purpose |
 |---|---|---|
-| `tb9707f-ids.service` | Early boot | Derives stable Bluetooth and Wi-Fi addresses from `persist` or `machine-id` |
+| `tb9707f-ids.service` | Early boot | Prepare per-device Y7C1 calibration from read-only persist and network addresses before controller setup |
 | `tb9707f-boot-successful.service` | `multi-user.target` | Marks the active A/B slot boot-successful via `qbootctl` |
 | `tb9707f-fastrpc.service` | After `graphical.target` | Loads `fastrpc` and prepares `/dev/fastrpc-sdsp` |
 | `hexagonrpcd-sdsp.service` | After `graphical.target` | SLPI FastRPC daemon |
 | `iio-sensor-proxy.service` | After `hexagonrpcd-sdsp` | Exposes SSC sensors over D-Bus |
 | `tb9707f-als.service` | After `iio-sensor-proxy` | Ambient light automatic brightness |
 | `tb9707f-audio.service` | After `graphical.target` | Loads audio modules and applies the ALSA UCM2 profile |
+
+On upgrade rerun install.sh and `systemctl reenable tb9707f-ids.service`. Each boot tb9707f-ids reads spk_{1,2}_cal_r and spk_{1,2}_ambient from local persist/audio with ro,noload. Ship only the link to /run/tb9707f-factory/tb9707f-speakers.bin. Existing files are preserved. Missing, invalid or conflicting calibration leaves no speakers-ready marker in that directory and stops the audio unit before module loading. Check the marker before manual UCM too. Only bluetooth.service invokes --bluetooth.
 
 The two CS35L45 speakers default to the 0° profile after UCM initialization. The command requires Python 3, `alsa-utils`, and access to the onboard ALSA controls. Run `tb9707f-orientation status` to inspect both CH_BAL values. For landscape with the USB port on the left, run `tb9707f-orientation 270`. Angles follow Android display rotation, with 0° in portrait and the front camera at the top. The two profiles cover 0°/90° and 180°/270°. GNOME images enable the user service `tb9707f-orientation-listener.service` to follow internal display rotation. Other desktops and gaming sessions can call the command when orientation changes.
 

@@ -71,13 +71,15 @@ sudo sh scripts/build-image.sh gamescope  # gamescope 叠加层（+ profiles/gam
 
 | 单元 | 启动时机 | 用途 |
 |---|---|---|
-| `tb9707f-ids.service` | 早期启动 | 从 `persist` 或 `machine-id` 派生稳定的蓝牙与 Wi-Fi 地址 |
+| `tb9707f-ids.service` | 早期启动 | 只读 persist 生成本机 Y7C1 校准并准备网络地址，蓝牙控制器另行初始化 |
 | `tb9707f-boot-successful.service` | `multi-user.target` | 通过 `qbootctl` 标记当前槽位启动成功 |
 | `tb9707f-fastrpc.service` | `graphical.target` 之后 | 加载 `fastrpc` 模块并就绪 `/dev/fastrpc-sdsp` |
 | `hexagonrpcd-sdsp.service` | `graphical.target` 之后 | SLPI FastRPC 守护进程 |
 | `iio-sensor-proxy.service` | `hexagonrpcd-sdsp` 之后 | 通过 D-Bus 暴露 SSC 传感器 |
 | `tb9707f-als.service` | `iio-sensor-proxy` 之后 | 环境光自动亮度 |
 | `tb9707f-audio.service` | `graphical.target` 之后 | 加载音频模块并应用 ALSA UCM2 路由 |
+
+升级时重新运行 install.sh 和 `systemctl reenable tb9707f-ids.service`，确保更新服务依赖。每次启动，tb9707f-ids 以 ro,noload 读取本机 persist/audio 的 spk_{1,2}_cal_r 和 spk_{1,2}_ambient。安装镜像只含指向 /run/tb9707f-factory/tb9707f-speakers.bin 的链接。已有文件不覆盖。校准无效或冲突时没有 speakers-ready 标记，音频服务在加载模块前停止。手动 UCM 也须先检查该标记。仅 bluetooth.service 调用 --bluetooth。
 
 双 CS35L45 外放在 UCM 初始化后默认应用 0° 声场。需要 Python 3、`alsa-utils` 和板载声卡控制权限。运行 `tb9707f-orientation status` 查看两颗功放的 CH_BAL 控件值。将平板横持、充电口朝左时运行 `tb9707f-orientation 270`。角度按 Android 方向编号，0° 为前摄朝上的竖屏。0°/90° 共用一组参数，180°/270° 共用另一组。GNOME 镜像通过用户服务 `tb9707f-orientation-listener.service` 跟随内屏旋转。其他桌面或游戏会话可在方向改变时调用此命令。
 
