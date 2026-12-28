@@ -12,23 +12,43 @@
 
 ## 仓库结构
 
-| 路径 | 安装目标 | 说明 |
-|---|---|---|
-| `install.sh` | — | 平台文件安装脚本（支持 `DESTDIR` / `PREFIX` / `SYSCONFDIR`，不调用包管理器） |
-| `platform/libexec/tb9707f-*` | `/usr/libexec/tb9707f/` | 音频、耳机插孔切换、设备标识与传感器辅助脚本 |
-| `platform/systemd/system/` | `/usr/lib/systemd/system/` | systemd 服务单元 |
-| `platform/alsa-ucm2/` | `/usr/share/alsa/ucm2/` | WCD9385（3.5 mm / 双麦）与双 CS35L45 外放 UCM2 配置 |
-| `platform/etc/pipewire/pipewire.conf.d/` | `/etc/pipewire/pipewire.conf.d/` | PipeWire 允许采样率（`44.1 / 48 / 88.2 / 96 kHz`） |
-| `platform/etc/wireplumber/wireplumber.conf.d/` | `/etc/wireplumber/wireplumber.conf.d/` | WirePlumber 0.5 SPA-JSON 格式规则（播放 `S24LE`、录音 `S16LE`） |
-| `platform/etc/chromium.d/tb9707f-video` | `/etc/chromium.d/tb9707f-video` | Chromium Wayland 与 `qcom-iris` V4L2 硬件解码参数 |
-| `platform/udev/`、`platform/dbus-1/` | `/usr/lib/udev/rules.d/`、`/usr/share/dbus-1/system.d/` | `fastrpc` / `iio-sensor-proxy` 节点权限与 D-Bus 策略 |
-| `platform/dconf/`、`platform/gnome-extensions/` | `/etc/dconf/`、`/usr/share/gnome-shell/extensions/` | 环境光策略与 GNOME 亮度滑块同步扩展 |
-| `platform/modprobe.d/`、`platform/modules-load.d/` | `/etc/` | 基础 provider 模块配置 |
-| `platform/journald/`、`platform/logrotate/` | `/etc/` | 持久化日志容量限制 |
-| `platform/src/tb9707f-als.c` | 由 `scripts/build-als.sh` 编译 | 环境光自动亮度守护进程 |
-| `platform/sources/` | — | `hexagonrpc`、`iio-sensor-proxy`、`libssc` 上游源码与本地补丁 |
-| `lists/`、`profiles/` | — | Ubuntu 26.04（`base` / `gnome` / `gamescope`）包清单 |
-| `scripts/build-image.sh`、`scripts/mkdeb.sh` | — | `mmdebstrap` 根文件系统构建与 `-tb9707f` `.deb` 打包脚本 |
+| 功能 | 仓库文件 |
+|---|---|
+| 镜像构建 | [build-image.sh](scripts/build-image.sh) · [lists](lists/) · [profiles](profiles/)<br>构建基础系统、GNOME 或 Gamescope 镜像 |
+| 软件包 | [mkdeb.sh](scripts/mkdeb.sh)<br>将本地组件打包为 .deb |
+| 启动服务 | [systemd](platform/systemd/system/) · [libexec](platform/libexec/)<br>初始化设备身份、扬声器校准和传感器 |
+| 音频 | [alsa-ucm2](platform/alsa-ucm2/) · [pipewire](platform/etc/pipewire/) · [wireplumber](platform/etc/wireplumber/)<br>配置耳机、双麦、外放路由及音频格式 |
+| 显示亮度 | [tb9707f-als.c](platform/src/tb9707f-als.c) · [dconf](platform/dconf/) · [gnome-extensions](platform/gnome-extensions/)<br>根据环境光调整背光，同步 GNOME 亮度滑块 |
+| 视频解码 | [tb9707f-video](platform/etc/chromium.d/tb9707f-video)<br>启用 Chromium 的 Wayland 与硬件解码参数 |
+| 设备访问 | [udev](platform/udev/) · [dbus-1](platform/dbus-1/)<br>配置设备节点权限和 D-Bus 策略 |
+| 内核模块 | [modprobe.d](platform/modprobe.d/) · [modules-load.d](platform/modules-load.d/)<br>配置模块参数与启动加载顺序 |
+| 日志 | [journald](platform/journald/) · [logrotate](platform/logrotate/)<br>限制持久化日志占用 |
+| 上游源码 | [sources](platform/sources/)<br>维护上游组件源码和本地补丁 |
+
+<details>
+<summary>查看默认安装路径</summary>
+
+[install.sh](install.sh) 支持 `DESTDIR` / `PREFIX` / `SYSCONFDIR`，不调用包管理器。
+
+```text
+platform/libexec/tb9707f-*                     -> /usr/libexec/tb9707f/
+platform/systemd/system/                       -> /usr/lib/systemd/system/
+platform/alsa-ucm2/                            -> /usr/share/alsa/ucm2/
+platform/etc/pipewire/pipewire.conf.d/         -> /etc/pipewire/pipewire.conf.d/
+platform/etc/wireplumber/wireplumber.conf.d/   -> /etc/wireplumber/wireplumber.conf.d/
+platform/etc/chromium.d/tb9707f-video          -> /etc/chromium.d/tb9707f-video
+platform/udev/                                 -> /usr/lib/udev/rules.d/
+platform/dbus-1/                               -> /usr/share/dbus-1/system.d/
+platform/dconf/                                -> /etc/dconf/
+platform/gnome-extensions/                     -> /usr/share/gnome-shell/extensions/
+platform/modprobe.d/                           -> /etc/modprobe.d/
+platform/modules-load.d/                       -> /etc/modules-load.d/
+platform/journald/                             -> /usr/lib/systemd/journald.conf.d/
+platform/logrotate/                            -> /etc/logrotate.d/
+platform/src/tb9707f-als.c                     -> /usr/libexec/tb9707f/tb9707f-als
+```
+
+</details>
 
 ## 平台文件与本地组件分层
 

@@ -12,23 +12,43 @@ Userspace platform files and Ubuntu 26.04 LTS (`resolute`, `arm64`) root filesys
 
 ## Repository Layout
 
-| Path | Installed To | Purpose |
-|---|---|---|
-| `install.sh` | — | Platform file installer (`DESTDIR` / `PREFIX` / `SYSCONFDIR`, does not invoke a package manager) |
-| `platform/libexec/tb9707f-*` | `/usr/libexec/tb9707f/` | Audio, headphone jack switching, persistent ID, and sensor helper scripts |
-| `platform/systemd/system/` | `/usr/lib/systemd/system/` | systemd service units |
-| `platform/alsa-ucm2/` | `/usr/share/alsa/ucm2/` | ALSA UCM2 profiles for WCD9385 (3.5 mm / dual-mic) and 2× CS35L45 speakers |
-| `platform/etc/pipewire/pipewire.conf.d/` | `/etc/pipewire/pipewire.conf.d/` | PipeWire allowed sample rates (`44.1 / 48 / 88.2 / 96 kHz`) |
-| `platform/etc/wireplumber/wireplumber.conf.d/` | `/etc/wireplumber/wireplumber.conf.d/` | WirePlumber 0.5 SPA-JSON format rules (`S24LE` playback, `S16LE` capture) |
-| `platform/etc/chromium.d/tb9707f-video` | `/etc/chromium.d/tb9707f-video` | Chromium Wayland and `qcom-iris` V4L2 hardware decode flags |
-| `platform/udev/`, `platform/dbus-1/` | `/usr/lib/udev/rules.d/`, `/usr/share/dbus-1/system.d/` | `fastrpc` / `iio-sensor-proxy` device node rules and D-Bus policy |
-| `platform/dconf/`, `platform/gnome-extensions/` | `/etc/dconf/`, `/usr/share/gnome-shell/extensions/` | Ambient backlight policy and GNOME brightness slider sync extension |
-| `platform/modprobe.d/`, `platform/modules-load.d/` | `/etc/` | Base provider module configuration |
-| `platform/journald/`, `platform/logrotate/` | `/etc/` | Persistent log size caps |
-| `platform/src/tb9707f-als.c` | built via `scripts/build-als.sh` | Ambient light automatic brightness daemon |
-| `platform/sources/` | — | Upstream sources and local patches for `hexagonrpc`, `iio-sensor-proxy`, `libssc` |
-| `lists/`, `profiles/` | — | Ubuntu 26.04 package seeds (`base` / `gnome` / `gamescope`) |
-| `scripts/build-image.sh`, `scripts/mkdeb.sh` | — | `mmdebstrap` rootfs builder and `-tb9707f` `.deb` packaging script |
+| Component | Repository files |
+|---|---|
+| Image build | [build-image.sh](scripts/build-image.sh) · [lists](lists/) · [profiles](profiles/)<br>Build base, GNOME or Gamescope images |
+| Packaging | [mkdeb.sh](scripts/mkdeb.sh)<br>Package local components as .deb files |
+| Services | [systemd](platform/systemd/system/) · [libexec](platform/libexec/)<br>Set up device IDs, speaker calibration and sensors |
+| Audio | [alsa-ucm2](platform/alsa-ucm2/) · [pipewire](platform/etc/pipewire/) · [wireplumber](platform/etc/wireplumber/)<br>Configure headset, microphone and speaker routing and formats |
+| Brightness | [tb9707f-als.c](platform/src/tb9707f-als.c) · [dconf](platform/dconf/) · [gnome-extensions](platform/gnome-extensions/)<br>Adjust backlight and sync the GNOME slider |
+| Video | [tb9707f-video](platform/etc/chromium.d/tb9707f-video)<br>Set Chromium Wayland and hardware decoding flags |
+| Device access | [udev](platform/udev/) · [dbus-1](platform/dbus-1/)<br>Set device permissions and D-Bus policies |
+| Modules | [modprobe.d](platform/modprobe.d/) · [modules-load.d](platform/modules-load.d/)<br>Configure module options and boot loading |
+| Logs | [journald](platform/journald/) · [logrotate](platform/logrotate/)<br>Limit persistent log usage |
+| Sources | [sources](platform/sources/)<br>Track upstream code and local patches |
+
+<details>
+<summary>Default installation paths</summary>
+
+[install.sh](install.sh) supports `DESTDIR` / `PREFIX` / `SYSCONFDIR` and runs without a package manager.
+
+```text
+platform/libexec/tb9707f-*                     -> /usr/libexec/tb9707f/
+platform/systemd/system/                       -> /usr/lib/systemd/system/
+platform/alsa-ucm2/                            -> /usr/share/alsa/ucm2/
+platform/etc/pipewire/pipewire.conf.d/         -> /etc/pipewire/pipewire.conf.d/
+platform/etc/wireplumber/wireplumber.conf.d/   -> /etc/wireplumber/wireplumber.conf.d/
+platform/etc/chromium.d/tb9707f-video          -> /etc/chromium.d/tb9707f-video
+platform/udev/                                 -> /usr/lib/udev/rules.d/
+platform/dbus-1/                               -> /usr/share/dbus-1/system.d/
+platform/dconf/                                -> /etc/dconf/
+platform/gnome-extensions/                     -> /usr/share/gnome-shell/extensions/
+platform/modprobe.d/                           -> /etc/modprobe.d/
+platform/modules-load.d/                       -> /etc/modules-load.d/
+platform/journald/                             -> /usr/lib/systemd/journald.conf.d/
+platform/logrotate/                            -> /etc/logrotate.d/
+platform/src/tb9707f-als.c                     -> /usr/libexec/tb9707f/tb9707f-als
+```
+
+</details>
 
 ## Platform Files vs. Locally Built Components
 
