@@ -33,8 +33,17 @@ put() { # mode src dst
 	fix "$DESTDIR$3"
 }
 
+# The GNOME image builds this helper before staging the platform.
+tablet=${INSTALL_TABLET:-auto}
+if [ "$tablet" = yes ] || { [ "$tablet" = auto ] && [ -f "$here/build/tb9707f-tablet" ]; }; then
+	install -Dm755 "$here/build/tb9707f-tablet" "$DESTDIR$libexec/tb9707f-tablet"
+fi
+
 # systemd
 for u in "$here"/platform/systemd/system/*.service; do
+	if [ "${u##*/}" = tb9707f-tablet.service ] && [ ! -x "$DESTDIR$libexec/tb9707f-tablet" ]; then
+		continue
+	fi
 	put 644 "platform/systemd/system/$(basename "$u")" \
 		"$PREFIX/lib/systemd/system/$(basename "$u")"
 done

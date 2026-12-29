@@ -25,6 +25,12 @@ case $profile in
     seed="$seed $(grep -vh '^#' "$here/profiles/gamescope.seed" | tr '\n' ' ')" ;;
   *) echo "unknown profile: $profile (base|gnome|gamescope)" >&2; exit 1 ;;
 esac
+if [ "$profile" = gnome ]; then
+  sh "$here/scripts/build-tablet.sh"
+  tablet=yes
+else
+  tablet=no
+fi
 # Keep the optional camera application out of the base and gamescope images.
 set -- --include="$seed"
 snapshot=$here/build/snapshot/gnome-snapshot_50.0-0ubuntu1+tb9707f1_arm64.deb
@@ -43,7 +49,7 @@ rm -rf "$out"
 mmdebstrap --arch=arm64 --variant=apt --components="$components" \
   "$@" "$suite" "$out" "$mirror"
 # Lay the curated platform files (units, UCM, udev, ...) over the skeleton.
-DESTDIR="$out" sh "$here/install.sh"
+INSTALL_TABLET="$tablet" DESTDIR="$out" sh "$here/install.sh"
 # Enable the units install.sh just placed (systemctl of the target; on a cross
 # host this runs under qemu binfmt).
 chroot "$out" /bin/bash -lc 'systemctl enable \
@@ -52,6 +58,7 @@ chroot "$out" /bin/bash -lc 'systemctl enable \
   tb9707f-audio.service' || \
   echo "warning: enable units after first boot"
 if [ "$profile" = gnome ]; then
+  chroot "$out" systemctl enable tb9707f-tablet.service
   chroot "$out" systemctl --global enable tb9707f-orientation-listener.service
 fi
 # Drop our model-suffixed debs in and install them if the build scripts ran.

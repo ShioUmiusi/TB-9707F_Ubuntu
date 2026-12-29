@@ -1,0 +1,19 @@
+[Unit]
+Description=TB-9707F fixed tablet form factor
+ConditionPathExists=/proc/device-tree/compatible
+After=systemd-udev-trigger.service
+Before=display-manager.service
+
+[Service]
+ExecStart=/usr/libexec/tb9707f/tb9707f-tablet
+Restart=on-failure
+RestartPreventExitStatus=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+DevicePolicy=closed
+DeviceAllow=/dev/uinput w
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

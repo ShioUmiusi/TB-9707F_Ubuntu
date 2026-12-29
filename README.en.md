@@ -66,6 +66,7 @@ To prevent distro upgrades from overwriting locally built binaries, package them
 ## Install & Enable
 
 ```sh
+sh scripts/build-tablet.sh         # GNOME (arm64 GCC / aarch64-linux-gnu-gcc)
 sh install.sh                      # install into /
 DESTDIR=/mnt/root sh install.sh    # install into a mounted target rootfs
 ```
@@ -75,6 +76,7 @@ Enable the service units in the target system:
 ```sh
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
 systemctl enable tb9707f-fastrpc.service hexagonrpcd-sdsp.service iio-sensor-proxy.service
+systemctl enable tb9707f-tablet.service  # GNOME
 systemctl enable tb9707f-als.service tb9707f-audio.service
 ```
 
@@ -100,6 +102,7 @@ The script invokes `mmdebstrap` for `resolute (arm64)`, runs `install.sh`, enabl
 | `hexagonrpcd-sdsp.service` | After `graphical.target` | SLPI FastRPC daemon |
 | `iio-sensor-proxy.service` | After `hexagonrpcd-sdsp` | Exposes SSC sensors over D-Bus |
 | `tb9707f-als.service` | After `iio-sensor-proxy` | Ambient light automatic brightness |
+| `tb9707f-tablet.service` | Before `display-manager.service` | GNOME images build and enable the tablet service automatically. External pointers leave auto-rotation available and preserve the rotation lock. Requires `CONFIG_INPUT_UINPUT=y`. |
 | `tb9707f-audio.service` | After `graphical.target` | Check calibration readiness before loading audio modules and applying ALSA UCM2 routing |
 
 ### Device calibration and network addresses

@@ -66,6 +66,7 @@ platform/src/tb9707f-als.c                     -> /usr/libexec/tb9707f/tb9707f-a
 ## 安装与启用
 
 ```sh
+sh scripts/build-tablet.sh         # GNOME (arm64 GCC / aarch64-linux-gnu-gcc)
 sh install.sh                      # 安装至 /
 DESTDIR=/mnt/root sh install.sh    # 安装至已挂载的根文件系统
 ```
@@ -75,6 +76,7 @@ DESTDIR=/mnt/root sh install.sh    # 安装至已挂载的根文件系统
 ```sh
 systemctl enable tb9707f-ids.service tb9707f-boot-successful.service
 systemctl enable tb9707f-fastrpc.service hexagonrpcd-sdsp.service iio-sensor-proxy.service
+systemctl enable tb9707f-tablet.service  # GNOME
 systemctl enable tb9707f-als.service tb9707f-audio.service
 ```
 
@@ -100,6 +102,7 @@ sudo sh scripts/build-image.sh gamescope  # gamescope 叠加层（+ profiles/gam
 | `hexagonrpcd-sdsp.service` | `graphical.target` 之后 | SLPI FastRPC 守护进程 |
 | `iio-sensor-proxy.service` | `hexagonrpcd-sdsp` 之后 | 通过 D-Bus 暴露 SSC 传感器 |
 | `tb9707f-als.service` | `iio-sensor-proxy` 之后 | 环境光自动亮度 |
+| `tb9707f-tablet.service` | `display-manager.service` 之前 | GNOME 镜像自动构建并启用平板模式服务。外接键鼠后仍可使用自动旋转，保留用户的旋转锁设置。需要 `CONFIG_INPUT_UINPUT=y`。 |
 | `tb9707f-audio.service` | `graphical.target` 之后 | 检查校准就绪标记，通过后加载音频模块并应用 ALSA UCM2 路由 |
 
 ### 本机校准与网络地址
