@@ -45,6 +45,16 @@ OUT="$root" MIRROR=https://ports.ubuntu.com/ubuntu-ports \
     EXTRA_SEED='systemd-sysv udev dbus sudo ca-certificates kmod e2fsprogs util-linux gnome-initial-setup linux-firmware libgl1-mesa-dri mesa-vulkan-drivers pipewire-pulse libgudev-1.0-0 libpolkit-gobject-1-0 libprotobuf-c1 libqmi-glib5 libqrtr-glib0 libmbim-glib4' \
     sh scripts/build-image.sh gnome
 cp -a "$work"/ssc/usr/lib/aarch64-linux-gnu/libssc.so* "$root/usr/lib/aarch64-linux-gnu/"
+(
+    cd firmware
+    sha256sum --strict -c sha256sums.txt
+    test "$(wc -l < sha256sums.txt)" = 18
+    while read -r hash path; do
+        install -Dm644 "$path" "$root/usr/lib/firmware/updates/$path"
+    done < sha256sums.txt
+    install -Dm644 -t "$root/usr/share/doc/tb9707f-firmware" NOTICE.md MANIFEST.tsv sha256sums.txt
+    (cd "$root/usr/lib/firmware/updates"; sha256sum -c "$root/usr/share/doc/tb9707f-firmware/sha256sums.txt")
+)
 chroot "$root" ldconfig
 for bin in /usr/bin/{qbootctl,hexagonrpcd} /usr/libexec/iio-sensor-proxy /usr/libexec/tb9707f/{tb9707f-als,tb9707f-tablet}; do
     test -x "$root$bin"

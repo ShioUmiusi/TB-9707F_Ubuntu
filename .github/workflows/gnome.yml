@@ -16,6 +16,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Fetch board firmware at the reviewed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ShioUmiusi/TB-9707F_Firmware
+          ref: 1cf07f3ee9a5710f72dae7dfcf90e632f113389e
+          path: firmware
+          persist-credentials: false
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -55,5 +62,6 @@ jobs:
           sha256sum -c IMAGE.sha256
           e2fsck -fn "$image"
           debugfs -R 'cat /usr/lib/os-release' "$image"
+          debugfs -R 'cat /usr/lib/firmware/updates/qcom/sm8250/a650_zap.mbn' "$image" | sha256sum | grep -q '^0c88838e1d9388726b18e09ca96dac7e81ae7c772263e0b2887eeaf704a6a188 '
           echo '### Verified filesystem' >> "$GITHUB_STEP_SUMMARY"
           cat SHA256SUMS IMAGE.sha256 >> "$GITHUB_STEP_SUMMARY"
