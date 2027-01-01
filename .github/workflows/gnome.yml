@@ -23,7 +23,7 @@ jobs:
             build-essential meson ninja-build pkg-config zlib1g-dev libsystemd-dev libglib2.0-dev \
             libgudev-1.0-dev libpolkit-gobject-1-dev libmbim-glib-dev libqmi-glib-dev \
             libqrtr-glib-dev libprotobuf-c-dev protobuf-c-compiler libudev-dev libsystemd-dev \
-            gettext libxml2-utils python3-dbusmock umockdev libumockdev-dev python3-venv
+            gettext libxml2-utils python3-dbusmock umockdev libumockdev-dev python3-venv protobuf-compiler udev systemd-dev
           python3 -m venv "$RUNNER_TEMP/meson"
           "$RUNNER_TEMP/meson/bin/pip" install meson==1.8.5
       - name: Build GNOME and verify ext4
