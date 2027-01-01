@@ -36,9 +36,9 @@ build_component() {
 build_component hexagonrpc hexagonrpc_0.5.0.orig.tar.gz
 build_component iio-sensor-proxy libssc-0.4.4.tar.gz
 build_component iio-sensor-proxy iio-sensor-proxy-3.9.tar.gz --libexecdir=libexec -Dssc-support=enabled
-if [[ -n ${SSC_DIR:-} ]]; then
-    bash ci/ssc.sh "$SSC_DIR" build/hexagonrpc/usr/share/qcom/sm8250/Lenovo/tb9707f
-fi
+ssc=/usr/share/qcom/sm8250/Lenovo/tb9707f
+bash ci/ssc.sh "${SSC_DIR:?missing shared sensor data}" "build/hexagonrpc$ssc"
+mkdir -p "build/hexagonrpc$ssc"/{acdb,dsp/sdsp}
 
 # Package names follow the target suite, not the runner's toolchain.
 OUT="$root" MIRROR=https://ports.ubuntu.com/ubuntu-ports \
@@ -48,7 +48,7 @@ cp -a "$work"/ssc/usr/lib/aarch64-linux-gnu/libssc.so* "$root/usr/lib/aarch64-li
 (
     cd firmware
     sha256sum --strict -c sha256sums.txt
-    test "$(wc -l < sha256sums.txt)" = 18
+    test "$(wc -l < sha256sums.txt)" = 19
     while read -r hash path; do
         install -Dm644 "$path" "$root/usr/lib/firmware/updates/$path"
     done < sha256sums.txt
@@ -75,7 +75,6 @@ touch "$root/etc/machine-id"
 ln -s /etc/machine-id "$root/var/lib/dbus/machine-id"
 systemctl --root="$root" disable ssh.service ssh.socket
 echo '::warning::Preview image. First-run setup is unverified.'
-if [[ -z ${SSC_DIR:-} ]]; then
-    echo '::warning::Vendor SSC data is not included. Do not promote this test artifact.'
-fi
 bash ci/pack.sh "$root" TB-9707F-Ubuntu-26.04-GNOME-arm64
+sed 's|  |  /usr/lib/firmware/updates/|' firmware/sha256sums.txt > dist/BOARD.sha256
+sed "s|  |  $ssc/|" ci/ssc.sha256 >> dist/BOARD.sha256

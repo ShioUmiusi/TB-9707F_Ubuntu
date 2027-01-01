@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ShioUmiusi/TB-9707F_Firmware
-          ref: 1cf07f3ee9a5710f72dae7dfcf90e632f113389e
+          ref: 6877c3c407b471dc3222a4b047c660c56debe4a0
           path: firmware
           persist-credentials: false
       - name: Install build dependencies
@@ -34,7 +34,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/meson"
           "$RUNNER_TEMP/meson/bin/pip" install meson==1.8.5
       - name: Build GNOME and verify ext4
-        run: sudo env "PATH=$RUNNER_TEMP/meson/bin:$PATH" bash ci/gnome.sh
+        run: sudo env "PATH=$RUNNER_TEMP/meson/bin:$PATH" SSC_DIR="$PWD/firmware/ssc" bash ci/gnome.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ github.event.repository.name }}-arm64-${{ github.run_id }}
@@ -62,6 +62,10 @@ jobs:
           sha256sum -c IMAGE.sha256
           e2fsck -fn "$image"
           debugfs -R 'cat /usr/lib/os-release' "$image"
+          while read -r hash path; do
+            debugfs -R "cat $path" "$image" | sha256sum | grep -q "^$hash "
+          done < BOARD.sha256
+          test "$(wc -l < BOARD.sha256)" = 75
           debugfs -R 'cat /usr/lib/firmware/updates/qcom/sm8250/a650_zap.mbn' "$image" | sha256sum | grep -q '^0c88838e1d9388726b18e09ca96dac7e81ae7c772263e0b2887eeaf704a6a188 '
           echo '### Verified filesystem' >> "$GITHUB_STEP_SUMMARY"
           cat SHA256SUMS IMAGE.sha256 >> "$GITHUB_STEP_SUMMARY"
