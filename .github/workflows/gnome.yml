@@ -23,9 +23,11 @@ jobs:
             build-essential meson ninja-build pkg-config zlib1g-dev libsystemd-dev libglib2.0-dev \
             libgudev-1.0-dev libpolkit-gobject-1-dev libmbim-glib-dev libqmi-glib-dev \
             libqrtr-glib-dev libprotobuf-c-dev protobuf-c-compiler libudev-dev libsystemd-dev \
-            gettext libxml2-utils python3-dbusmock umockdev libumockdev-dev
+            gettext libxml2-utils python3-dbusmock umockdev libumockdev-dev python3-venv
+          python3 -m venv "$RUNNER_TEMP/meson"
+          "$RUNNER_TEMP/meson/bin/pip" install meson==1.8.5
       - name: Build GNOME and verify ext4
-        run: sudo bash ci/gnome.sh
+        run: sudo env "PATH=$RUNNER_TEMP/meson/bin:$PATH" bash ci/gnome.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ github.event.repository.name }}-arm64-${{ github.run_id }}
