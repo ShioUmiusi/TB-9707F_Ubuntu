@@ -16,7 +16,7 @@ mirror=${MIRROR:-http://mirrors.cernet.edu.cn/ubuntu-ports}
 suite=${SUITE:-resolute}
 out=${OUT:-$here/build/rootfs-$profile}
 components=main,universe,restricted
-seed=$(grep -vh '^#' "$here/lists/base.seed" | tr '\n' ' ')
+seed="$(grep -vh '^#' "$here/lists/base.seed" | tr '\n' ' ') ${EXTRA_SEED:-}"
 case $profile in
   base) ;;
   gnome) seed="$seed $(grep -vh '^#' "$here/profiles/gnome.seed" | tr '\n' ' ')" ;;
