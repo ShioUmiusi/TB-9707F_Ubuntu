@@ -36,6 +36,9 @@ build_component() {
 build_component hexagonrpc hexagonrpc_0.5.0.orig.tar.gz
 build_component iio-sensor-proxy libssc-0.4.4.tar.gz
 build_component iio-sensor-proxy iio-sensor-proxy-3.9.tar.gz --libexecdir=libexec -Dssc-support=enabled
+if [[ -n ${SSC_DIR:-} ]]; then
+    bash ci/ssc.sh "$SSC_DIR" build/hexagonrpc/usr/share/qcom/sm8250/Lenovo/tb9707f
+fi
 
 # Package names follow the target suite, not the runner's toolchain.
 OUT="$root" MIRROR=https://ports.ubuntu.com/ubuntu-ports \
@@ -61,5 +64,8 @@ rm -f "$root"/etc/ssh/ssh_host_* "$root/etc/machine-id" "$root/var/lib/dbus/mach
 touch "$root/etc/machine-id"
 ln -s /etc/machine-id "$root/var/lib/dbus/machine-id"
 systemctl --root="$root" disable ssh.service ssh.socket
-echo '::warning::Preview image. First-run setup is unverified. Vendor SSC data is not included.'
+echo '::warning::Preview image. First-run setup is unverified.'
+if [[ -z ${SSC_DIR:-} ]]; then
+    echo '::warning::Vendor SSC data is not included. Do not promote this test artifact.'
+fi
 bash ci/pack.sh "$root" TB-9707F-Ubuntu-26.04-GNOME-arm64
